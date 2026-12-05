@@ -135,3 +135,7 @@ build.sh                   Builds and bundles the .app
 "/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper" --disable-login-item
 "/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper" --login-item-status
 ```
+
+## License
+
+[MIT](LICENSE)
