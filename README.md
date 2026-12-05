@@ -1,0 +1,137 @@
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="Live Wallpaper icon">
+</p>
+
+<h1 align="center">Live Wallpaper</h1>
+
+<p align="center">
+  Video and animated wallpapers for macOS, with desktop widgets and switchable profiles.<br>
+  Native Swift app · fully offline · no accounts, no tracking.
+</p>
+
+---
+
+## Features
+
+### Live wallpapers
+- Play **videos** (MP4, MOV, M4V), **animated GIFs** or **still images** from your Mac as the desktop background.
+- Sits behind your desktop icons and windows; clicks pass straight through to the desktop.
+- Works on every connected display and adjusts when displays are plugged in or removed.
+- **Fill, Fit or Stretch** scaling, with sound muted by default.
+- Optionally sets a still frame as the macOS wallpaper, so Mission Control, Spaces and the login screen match.
+
+### Library and playlists
+- Library window with thumbnails. Add files or whole folders, or drag them in.
+- **Playlists:** build them from wallpapers already in the app or straight from files on your Mac. With no playlist chosen, everything in the library plays.
+- **Rotation** every 5 minutes up to daily, in order or shuffled, with Previous / Next buttons.
+
+### Saves battery automatically
+Playback pauses on its own:
+- on battery power
+- in Low Power Mode
+- when an app covers the whole screen
+- while the screen is asleep or locked
+
+### Desktop widgets
+Frosted-glass widgets that float above the wallpaper and below your windows. Drag them anywhere.
+
+| Widget | What it shows |
+|---|---|
+| Clock & Date | Large time and date, with an optional second time zone |
+| To-Do | Quick tasks typed right on the desktop |
+| Focus Timer | Pomodoro focus and break timer with a session count |
+| System Stats | CPU, memory, disk and battery |
+| Now Playing | Track info and controls for Spotify or Apple Music |
+| App Launcher | Your favourite apps, one click to open |
+| Countdown | Days left until a date that matters |
+
+You can still place Apple's own widgets (Weather and others) on the desktop with **Edit Widgets…**; they appear above the live wallpaper.
+
+### Profiles
+Save a whole desktop setup and switch with one click. A profile covers the playlist, rotation, sound, widgets and whether desktop icons are hidden. Starter profiles (**Work**, **Chill**, **Presenting**) are included. Profiles can also switch:
+- with **⌃⌥⌘1 – ⌃⌥⌘5**
+- **on a schedule**, for example Work from 9:00 to 18:00 on weekdays
+- **when an external display is connected**, switching back when it is unplugged
+
+### Keyboard shortcuts (work in any app)
+
+| Shortcut | Action |
+|---|---|
+| ⌃⌥⌘ → / ← | Next / previous wallpaper |
+| ⌃⌥⌘ P | Pause / resume |
+| ⌃⌥⌘ M | Mute / unmute |
+| ⌃⌥⌘ W | Show / hide widgets |
+| ⌃⌥⌘ L | Open the Library |
+| ⌃⌥⌘ 1 – 5 | Switch to profile 1 – 5 |
+
+## Requirements
+- macOS 13 Ventura or later
+- A Mac with Apple silicon (M1 or later) for the prebuilt download; build from source for Intel
+
+## Install
+
+1. Download `LiveWallpaper.zip` from the [Releases](../../releases) page and unzip it.
+2. Move **Live Wallpaper.app** to your **Applications** folder.
+3. The app is not notarized by Apple, so macOS blocks it the first time. Try to open it, then go to **System Settings › Privacy & Security** and click **Open Anyway**. You can instead run this in Terminal:
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/Live Wallpaper.app"
+   ```
+4. Open it. The Library window appears; click **Add Wallpapers…** to get started.
+
+Live Wallpaper lives in the menu bar and has no Dock icon. Open the app again from Launchpad, Spotlight or Finder at any time to bring back the Library window.
+
+## Build from source
+
+Only the Xcode **Command Line Tools** are needed (`xcode-select --install`). Full Xcode is not required.
+
+```bash
+git clone <this repo>
+cd LiveWallpaper
+./build.sh
+open "build/Live Wallpaper.app"
+```
+
+`build.sh` compiles a release build with Swift Package Manager, bundles it as `build/Live Wallpaper.app` with its icon and `Info.plist`, and ad-hoc signs it. To install:
+
+```bash
+cp -R "build/Live Wallpaper.app" /Applications/
+```
+
+The app icon is drawn in code by `Icon/make_icon.swift`. To change it, edit that script, delete `Icon/AppIcon.icns` and run `./build.sh` again.
+
+## Privacy
+
+Live Wallpaper makes **no network connections**. Everything stays on your Mac:
+- Library, playlists, profiles, to-dos and settings are kept in the app's preferences (`local.livewallpaper.app`).
+- Still frames are saved in `~/Library/Application Support/LiveWallpaper/`.
+- The Now Playing widget talks to Spotify or Music on your Mac through AppleScript. macOS asks once for permission. It shows the player's icon rather than album art, because album art would have to be downloaded.
+
+## Project layout
+
+```
+Sources/LiveWallpaper/
+├── main.swift             App entry point and command-line switches
+├── AppDelegate.swift      Menu bar menu, windows, keyboard shortcuts
+├── WallpaperStore.swift   Library, playlists, rotation and playback settings
+├── WallpaperEngine.swift  Desktop-level windows and video/image playback
+├── Automation.swift       Smart pause, timed rotation, profile triggers
+├── HotKeys.swift          System-wide shortcuts (Carbon, no permissions needed)
+├── LibraryView.swift      Library window, playlist editor, thumbnails
+├── SettingsView.swift     Settings window
+├── WidgetStore.swift      Widget data: to-dos, focus timer, system stats, Now Playing
+├── WidgetViews.swift      The widgets themselves
+├── WidgetManager.swift    Widget windows: placement, dragging, layering
+├── WidgetGallery.swift    Library › Widgets page
+├── Profiles.swift         Profile model, applying, schedules, display trigger
+└── ProfilesPage.swift     Library › Profiles page
+Icon/                      Icon generator script and AppIcon.icns
+build.sh                   Builds and bundles the .app
+```
+
+## Command-line switches
+
+```bash
+"/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper" --enable-login-item
+"/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper" --disable-login-item
+"/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper" --login-item-status
+```
