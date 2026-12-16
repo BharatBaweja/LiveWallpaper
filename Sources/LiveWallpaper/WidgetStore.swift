@@ -259,6 +259,8 @@ final class SystemStats: ObservableObject {
 
     private var timer: Timer?
     private var lastTicks: (busy: UInt64, total: UInt64)?
+    /// Free space barely changes and asking for it is costly (it consults purgeable space).
+    private var lastDiskSample = Date.distantPast
 
     /// Sampling only runs while the stats widget is visible.
     func setActive(_ active: Bool) {
@@ -271,6 +273,7 @@ final class SystemStats: ObservableObject {
             timer?.invalidate()
             timer = nil
             lastTicks = nil
+            lastDiskSample = .distantPast
         }
     }
 
@@ -278,7 +281,10 @@ final class SystemStats: ObservableObject {
         sampleCPU()
         sampleMemory()
         sampleBattery()
-        sampleDisk()
+        if Date().timeIntervalSince(lastDiskSample) >= 60 {
+            lastDiskSample = Date()
+            sampleDisk()
+        }
     }
 
     private func sampleCPU() {
