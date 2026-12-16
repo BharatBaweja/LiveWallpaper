@@ -82,8 +82,8 @@ Save a whole desktop setup and switch with one click. A profile covers the playl
 
 ## Install
 
-1. Download `LiveWallpaper.zip` from the [Releases](../../releases) page and unzip it.
-2. Move **Live Wallpaper.app** to your **Applications** folder.
+1. Download `LiveWallpaper.dmg` from the [Releases](../../releases) page and open it (or download `LiveWallpaper.zip` and unzip it).
+2. Drag **Live Wallpaper.app** to your **Applications** folder.
 3. The app is not notarized by Apple, so macOS blocks it the first time. Try to open it, then go to **System Settings › Privacy & Security** and click **Open Anyway**. You can instead run this in Terminal:
    ```bash
    xattr -dr com.apple.quarantine "/Applications/Live Wallpaper.app"
@@ -108,6 +108,8 @@ open "build/Live Wallpaper.app"
 ```bash
 cp -R "build/Live Wallpaper.app" /Applications/
 ```
+
+To package it as a drag-to-Applications disk image, run `./make-dmg.sh`, which writes `LiveWallpaper.dmg`.
 
 The app icon is drawn in code by `Icon/make_icon.swift`. To change it, edit that script, delete `Icon/AppIcon.icns` and run `./build.sh` again.
 
@@ -141,6 +143,7 @@ Sources/LiveWallpaper/
 Saver/LiveWallpaperSaver.swift  The screensaver module (built by build.sh)
 Icon/                      Icon generator script and AppIcon.icns
 build.sh                   Builds and bundles the .app
+make-dmg.sh                Packages the built app as LiveWallpaper.dmg
 ```
 
 ## Command-line switches

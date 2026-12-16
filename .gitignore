@@ -12,3 +12,4 @@ build/
 Icon/AppIcon.iconset/
 
 .DS_Store
+*.dmg
