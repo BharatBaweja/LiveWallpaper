@@ -27,6 +27,8 @@
 - A **Live Wallpaper screensaver** is included and installed automatically. Choose it in **System Settings › Screen Saver**.
 - It plays your current playlist (or all wallpapers) as moving video, changing every minute with your transition and speed.
 - macOS runs screensavers in a locked-down helper that can't read Downloads, Desktop or Documents, so the app shares the playlist through `~/Library/Application Support/LiveWallpaper/Screensaver/` using hard links, which take no extra disk space. Wallpapers on another drive can't be shared this way.
+- macOS saves the screensaver choice per Space. Pick Live Wallpaper while you're on your normal desktop, not inside a full-screen app.
+- The lock screen itself always shows the still desktop picture; macOS only lets its own Aerials move there. The screensaver starts on top of it after the idle time you set, or straight away from a Hot Corner.
 
 ### Library and playlists
 - Library window with thumbnails. Add files or whole folders, or drag them in.
