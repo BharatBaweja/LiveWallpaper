@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         widgetManager = WidgetManager(store: widgets)
         registerShortcuts()
         ScreensaverSupport.shared.start(store: store)
+        Updater.shared.start()
         DistributedNotificationCenter.default().addObserver(
             forName: RemoteCommand.notification, object: nil, queue: .main) { [weak self] note in
             guard let cmd = note.object as? String else { return }
@@ -225,6 +226,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         widgetMenu.addItem(item("Reset Widget Positions", #selector(resetWidgetPositions)))
         widgetItem.submenu = widgetMenu
         menu.addItem(widgetItem)
+        if let r = Updater.shared.available {
+            menu.addItem(item("Install Update \(r.version)…", #selector(installUpdate)))
+        }
+        menu.addItem(item("Check for Updates…", #selector(checkForUpdates)))
         menu.addItem(item("Settings…", #selector(showSettings), key: ","))
         menu.addItem(.separator())
         menu.addItem(item("Quit Live Wallpaper", #selector(quit), key: "q"))
@@ -286,6 +291,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         widgets.set(kind, on: !widgets.isOn(kind))
         if widgets.isOn(kind) { widgets.hidden = false }
     }
+    @objc func checkForUpdates() { Updater.shared.check(userInitiated: true) }
+    @objc func installUpdate() { if let r = Updater.shared.available { Updater.shared.install(r) } }
+
     @objc func toggleCustomWidget(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID, let w = widgets.custom(id) else { return }
         widgets.setCustom(id, on: !w.on)

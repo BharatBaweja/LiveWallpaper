@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject var widgets: WidgetStore
     @ObservedObject private var monitor = PauseMonitor.shared
     @ObservedObject private var saver = ScreensaverSupport.shared
+    @ObservedObject private var updater = Updater.shared
     let shortcuts: [HotKeys.Shortcut]
     var onOpenWidgets: () -> Void
 
@@ -93,6 +94,25 @@ struct SettingsView: View {
                 Toggle("Also set still frame as macOS wallpaper", isOn: $store.syncSystemWallpaper)
             }
 
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: $updater.automatic)
+                LabeledContent("Version \(Updater.currentVersion)") {
+                    HStack {
+                        switch updater.state {
+                        case .checking, .installing:
+                            ProgressView().controlSize(.small)
+                        case .available(let r):
+                            Button("Install \(r.version)…") { updater.install(r) }
+                        default:
+                            EmptyView()
+                        }
+                        Button("Check Now") { updater.check(userInitiated: true) }
+                            .disabled(updater.state == .checking)
+                    }
+                }
+                Text(updateNote).font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Keyboard shortcuts (work in any app)") {
                 if shortcuts.isEmpty {
                     Text("Shortcuts are unavailable (taken by another app).").foregroundStyle(.secondary)
@@ -110,6 +130,22 @@ struct SettingsView: View {
     private static let speeds: [(Double, String)] = [
         (0.25, "¼× (very slow)"), (0.5, "½× (slow)"), (0.75, "¾×"), (1, "Normal"), (1.25, "1¼×"), (1.5, "1½×"),
     ]
+
+    private var updateNote: String {
+        var status: String
+        switch updater.state {
+        case .checking: status = "Checking…"
+        case .upToDate: status = "You have the latest version."
+        case .available(let r): status = "Version \(r.version) is available."
+        case .installing(let step): status = step
+        case .failed(let message): status = message
+        case .idle: status = ""
+        }
+        if let last = updater.lastCheck, !status.hasPrefix("Checking") {
+            status += (status.isEmpty ? "" : " ") + "Last checked \(last.formatted(.relative(presentation: .named)))."
+        }
+        return status + (status.isEmpty ? "" : "\n") + "Updates come from the app’s GitHub releases. This is the only time Live Wallpaper goes online; turn it off to stay fully offline."
+    }
 
     private var screensaverNote: String {
         let source = store.activePlaylist.map { "“\($0.name)”" } ?? "all your wallpapers"

@@ -6,7 +6,7 @@
 
 <p align="center">
   Video and animated wallpapers for macOS, with desktop widgets and switchable profiles.<br>
-  Native Swift app · fully offline · no accounts, no tracking.
+  Native Swift app · offline except an optional update check · no accounts, no tracking.
 </p>
 
 ---
@@ -115,6 +115,11 @@ Save a whole desktop setup and switch with one click. A profile covers the playl
 
 Live Wallpaper lives in the menu bar and has no Dock icon. Open the app again from Launchpad, Spotlight or Finder at any time to bring back the Library window.
 
+### Updates
+From version 1.3 the app updates itself. Once a day it asks GitHub whether a newer release exists; if so, it offers **Install and Relaunch**. It downloads the release zip, checks its SHA-256 checksum, the app's identity, version and code signature, moves the old version to the Trash and restarts. Use **Check for Updates…** in the menu bar to check now, or turn automatic checks off in **Settings › Updates**. Versions before 1.3 need this one last manual install.
+
+Because the app is signed ad hoc rather than with a developer certificate, macOS treats each update as a new app and asks once again for permissions you granted before (for example to control Spotify or Music).
+
 ## Build from source
 
 Only the Xcode **Command Line Tools** are needed (`xcode-select --install`). Full Xcode is not required.
@@ -138,7 +143,7 @@ The app icon is drawn in code by `Icon/make_icon.swift`. To change it, edit that
 
 ## Privacy
 
-Live Wallpaper makes **no network connections**. Everything stays on your Mac:
+Live Wallpaper's only network connection is the update check: once a day it asks `api.github.com` for the latest release of this repository, and downloads it from `github.com` if you choose to install. Nothing about you or your Mac is sent. Turn it off in **Settings › Updates** and the app makes **no network connections** at all. Everything stays on your Mac:
 - Library, playlists, profiles, to-dos and settings are kept in the app's preferences (`local.livewallpaper.app`).
 - Still frames are saved in `~/Library/Application Support/LiveWallpaper/`.
 - Custom widgets run only the commands you give them. Those commands may use the network; the app itself does not.
@@ -162,6 +167,7 @@ Sources/LiveWallpaper/
 ├── WidgetManager.swift    Widget windows: placement, dragging, layering
 ├── WidgetGallery.swift    Library › Widgets page
 ├── CustomWidgets.swift    Custom widgets: model, command runner, view and editor
+├── Updater.swift          Checks GitHub releases and installs updates
 ├── Profiles.swift         Profile model, applying, schedules, display trigger
 ├── ProfilesPage.swift     Library › Profiles page
 └── ScreensaverSupport.swift  Installs the screensaver and shares the playlist with it
@@ -192,6 +198,8 @@ LW="/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper"
 "$LW" --open-widgets
 "$LW" --open-settings
 "$LW" --refresh-widgets               # re-run every custom widget now
+"$LW" --check-for-updates
+"$LW" --update                        # install a newer release without asking
 ```
 
 ## License
