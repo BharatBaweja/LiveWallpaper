@@ -5,6 +5,7 @@ struct SettingsView: View {
     @ObservedObject var store: WallpaperStore
     @ObservedObject var widgets: WidgetStore
     @ObservedObject private var monitor = PauseMonitor.shared
+    @ObservedObject private var saver = ScreensaverSupport.shared
     let shortcuts: [HotKeys.Shortcut]
     var onOpenWidgets: () -> Void
 
@@ -69,6 +70,13 @@ struct SettingsView: View {
                 LabeledContent("Status", value: status)
             }
 
+            Section("Screensaver") {
+                LabeledContent(saver.installed ? "Live Wallpaper screensaver installed" : "Screensaver not installed") {
+                    Button("Open Screen Saver Settings…") { saver.openScreenSaverSettings() }
+                }
+                Text(screensaverNote).font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Widgets") {
                 LabeledContent("\(widgets.enabled.count) on the desktop") {
                     Button("Choose Widgets…") { onOpenWidgets() }
@@ -102,6 +110,15 @@ struct SettingsView: View {
     private static let speeds: [(Double, String)] = [
         (0.25, "¼× (very slow)"), (0.5, "½× (slow)"), (0.75, "¾×"), (1, "Normal"), (1.25, "1¼×"), (1.5, "1½×"),
     ]
+
+    private var screensaverNote: String {
+        let source = store.activePlaylist.map { "“\($0.name)”" } ?? "all your wallpapers"
+        var text = "Choose “Live Wallpaper” in System Settings › Screen Saver. It plays \(source) (\(saver.sharedCount)), changing every minute with your transition and speed."
+        if saver.skipped > 0 {
+            text += " \(saver.skipped) on another drive can’t be shared with the screensaver."
+        }
+        return text
+    }
 
     private var displayNote: String {
         let n = NSScreen.screens.count

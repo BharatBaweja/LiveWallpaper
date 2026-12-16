@@ -29,8 +29,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>LiveWallpaper</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.1</string>
-    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>1.2</string>
+    <key>CFBundleVersion</key><string>3</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
@@ -38,6 +38,38 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+
+# Screensaver module, bundled inside the app; the app installs it into ~/Library/Screen Savers.
+SAVER="$APP/Contents/Resources/Live Wallpaper.saver"
+mkdir -p "$SAVER/Contents/MacOS" "$SAVER/Contents/Resources"
+swiftc -O -module-name LiveWallpaperSaver -emit-library -Xlinker -bundle -target arm64-apple-macos13 \
+    Saver/LiveWallpaperSaver.swift -framework ScreenSaver -framework AVFoundation \
+    -o "$SAVER/Contents/MacOS/LiveWallpaperSaver"
+VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
+BUILDNO=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Contents/Info.plist")
+cat > "$SAVER/Contents/Info.plist" <<SAVERPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Live Wallpaper</string>
+    <key>CFBundleDisplayName</key><string>Live Wallpaper</string>
+    <key>CFBundleIdentifier</key><string>local.livewallpaper.saver</string>
+    <key>CFBundleExecutable</key><string>LiveWallpaperSaver</string>
+    <key>CFBundlePackageType</key><string>BNDL</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILDNO</string>
+    <key>NSPrincipalClass</key><string>LiveWallpaperSaverView</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+</dict>
+</plist>
+SAVERPLIST
+# Picker thumbnails: the app icon on black.
+sips -z 100 100 docs/icon.png --out "$SAVER/Contents/Resources/icon-tmp.png" >/dev/null
+sips -p 100 160 --padColor 000000 "$SAVER/Contents/Resources/icon-tmp.png" --out "$SAVER/Contents/Resources/thumbnail@2x.png" >/dev/null
+sips -z 50 80 "$SAVER/Contents/Resources/thumbnail@2x.png" --out "$SAVER/Contents/Resources/thumbnail.png" >/dev/null
+rm "$SAVER/Contents/Resources/icon-tmp.png"
+codesign --force --sign - "$SAVER"
 
 # Ad-hoc sign so macOS will run it locally and allow Launch at Login.
 codesign --force --deep --sign - "$APP"

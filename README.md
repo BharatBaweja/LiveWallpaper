@@ -23,6 +23,11 @@
 - **Multiple displays:** the same wallpaper everywhere, a different one on each display, mirrored (every other display flipped), or one wallpaper spanning all displays.
 - Optionally sets a still frame as the macOS wallpaper, so Mission Control, Spaces and the login screen match.
 
+### Screensaver
+- A **Live Wallpaper screensaver** is included and installed automatically. Choose it in **System Settings › Screen Saver**.
+- It plays your current playlist (or all wallpapers) as moving video, changing every minute with your transition and speed.
+- macOS runs screensavers in a locked-down helper that can't read Downloads, Desktop or Documents, so the app shares the playlist through `~/Library/Application Support/LiveWallpaper/Screensaver/` using hard links, which take no extra disk space. Wallpapers on another drive can't be shared this way.
+
 ### Library and playlists
 - Library window with thumbnails. Add files or whole folders, or drag them in.
 - **Playlists:** build them from wallpapers already in the app or straight from files on your Mac. With no playlist chosen, everything in the library plays.
@@ -129,7 +134,9 @@ Sources/LiveWallpaper/
 ├── WidgetManager.swift    Widget windows: placement, dragging, layering
 ├── WidgetGallery.swift    Library › Widgets page
 ├── Profiles.swift         Profile model, applying, schedules, display trigger
-└── ProfilesPage.swift     Library › Profiles page
+├── ProfilesPage.swift     Library › Profiles page
+└── ScreensaverSupport.swift  Installs the screensaver and shares the playlist with it
+Saver/LiveWallpaperSaver.swift  The screensaver module (built by build.sh)
 Icon/                      Icon generator script and AppIcon.icns
 build.sh                   Builds and bundles the .app
 ```

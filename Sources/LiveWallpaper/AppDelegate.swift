@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         automation = Automation(store: store)
         widgetManager = WidgetManager(store: widgets)
         registerShortcuts()
+        ScreensaverSupport.shared.start(store: store)
         DistributedNotificationCenter.default().addObserver(
             forName: RemoteCommand.notification, object: nil, queue: .main) { [weak self] note in
             guard let cmd = note.object as? String else { return }
