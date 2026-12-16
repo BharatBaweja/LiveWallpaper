@@ -89,10 +89,17 @@ final class LiveWallpaperSaverView: ScreenSaverView {
         // Layer-backed (not layer-hosting): the full-screen host only shows a view's own backing layer.
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
-        for name in ["com.apple.screensaver.didstart", "com.apple.screensaver.willstart", "com.apple.screensaver.didstop"] {
-            DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { _ in
-                log.notice("notification \(name, privacy: .public)")
-            }
+        // Since macOS 14 the host prepares the full-screen view ahead of time and may call
+        // startAnimation late (even after the screensaver is dismissed); its notifications are reliable.
+        let dnc = DistributedNotificationCenter.default()
+        dnc.addObserver(forName: Notification.Name("com.apple.screensaver.didstart"), object: nil, queue: .main) { [weak self] _ in
+            log.notice("didstart")
+            if let self, !self.isPreview { self.beginPlayback() }
+        }
+        dnc.addObserver(forName: Notification.Name("com.apple.screensaver.didstop"), object: nil, queue: .main) { [weak self] _ in
+            log.notice("didstop")
+            self?.hostWillStop()
+        }
         }
         animationTimeInterval = 1
         log.notice("init preview=\(isPreview, privacy: .public) frame=\(NSStringFromRect(frame), privacy: .public)")
@@ -105,12 +112,7 @@ final class LiveWallpaperSaverView: ScreenSaverView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         log.notice("window \(self.window == nil ? "none" : "set", privacy: .public) visible=\(self.window?.occlusionState.contains(.visible) ?? false, privacy: .public)")
-        if let w = window {
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: w, queue: .main) { [weak self] _ in
-                self?.visibilityChanged()
-            }
-        }
-        visibilityChanged()
+
     }
 
     required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -130,26 +132,7 @@ final class LiveWallpaperSaverView: ScreenSaverView {
     override func startAnimation() {
         super.startAnimation()
         log.notice("startAnimation preview=\(self.isPreview, privacy: .public) ended=\(self.ended, privacy: .public)")
-        if isPreview || window?.occlusionState.contains(.visible) == true { beginPlayback() }
-    }
-
-    /// Since macOS 14 the host prepares the full-screen view ahead of time and may not call
-    /// startAnimation until the screensaver is dismissed, so play exactly while it's on screen.
-    private func visibilityChanged() {
-        guard !isPreview, !ended else { return }
-        let visible = window?.occlusionState.contains(.visible) ?? false
-        log.notice("visible=\(visible, privacy: .public) playing=\(self.playing, privacy: .public)")
-        if visible {
-            if playing { resume() } else { beginPlayback() }
-        } else if playing {
-            clips.values.forEach { $0.pause() }
-            stopping = true
-        }
-    }
-
-    private func resume() {
-        stopping = false
-        clips.values.forEach { $0.player.rate = $0.player.defaultRate }
+        beginPlayback()
     }
 
     private func beginPlayback() {
