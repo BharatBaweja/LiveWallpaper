@@ -49,6 +49,25 @@ struct WidgetGallery: View {
     }
 }
 
+/// "Size" slider for a widget that's on the desktop.
+struct WidgetSizeRow: View {
+    let id: WidgetID
+    @ObservedObject var widgets: WidgetStore
+
+    var body: some View {
+        HStack {
+            Text("Size")
+            Slider(value: Binding(get: { widgets.scale(for: id) }, set: { widgets.setScale($0, for: id) }),
+                   in: WidgetStore.scaleRange, step: 0.05)
+            Text("\(Int((widgets.scale(for: id) * 100).rounded()))%").monospacedDigit().frame(width: 42, alignment: .trailing)
+            Button { widgets.setScale(1, for: id) } label: { Image(systemName: "arrow.counterclockwise") }
+                .buttonStyle(.borderless)
+                .disabled(widgets.scale(for: id) == 1)
+                .help("Actual size")
+        }
+    }
+}
+
 private struct WidgetGalleryCard: View {
     let kind: WidgetKind
     @ObservedObject var widgets: WidgetStore
@@ -77,9 +96,10 @@ private struct WidgetGalleryCard: View {
                     .labelsHidden()
                     .help(on ? "Remove from desktop" : "Add to desktop")
             }
-            if on, hasOptions {
+            if on {
                 Divider()
-                options
+                if hasOptions { options }
+                WidgetSizeRow(id: .builtIn(kind), widgets: widgets)
             }
         }
         .padding(14)

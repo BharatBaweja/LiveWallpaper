@@ -110,6 +110,20 @@ final class WidgetStore: ObservableObject {
         didSet { defaults.set(try? JSONEncoder().encode(customWidgets), forKey: "customWidgets") }
     }
 
+    /// Size of each widget relative to its normal size, by WidgetID key (missing = 1).
+    @Published private(set) var scales: [String: Double] {
+        didSet { defaults.set(scales, forKey: "widgetScales") }
+    }
+    static let scaleRange = 0.6...2.0
+
+    func scale(for id: WidgetID) -> Double { scales[id.key] ?? 1 }
+
+    func setScale(_ value: Double, for id: WidgetID) {
+        let v = min(max(value, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
+        let rounded = (v * 100).rounded() / 100
+        if abs(rounded - 1) < 0.005 { scales[id.key] = nil } else { scales[id.key] = rounded }
+    }
+
     /// Bumped to make the widget windows go back to their default spots.
     @Published private(set) var layoutGeneration = 0
 
@@ -123,6 +137,7 @@ final class WidgetStore: ObservableObject {
         launcherApps = defaults.stringArray(forKey: "launcherApps") ?? []
         countdownTitle = defaults.string(forKey: "countdownTitle") ?? "New Year"
         countdownDate = defaults.object(forKey: "countdownDate") as? Date ?? Self.nextNewYear()
+        scales = defaults.dictionary(forKey: "widgetScales") as? [String: Double] ?? [:]
         customWidgets = defaults.data(forKey: "customWidgets")
             .flatMap { try? JSONDecoder().decode([CustomWidget].self, from: $0) } ?? []
     }
@@ -158,6 +173,7 @@ final class WidgetStore: ObservableObject {
 
     func deleteCustom(_ id: UUID) {
         customWidgets.removeAll { $0.id == id }
+        scales[WidgetID.custom(id).key] = nil
         defaults.removeObject(forKey: "widgetPos.\(WidgetID.custom(id).key)")
     }
 

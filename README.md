@@ -45,7 +45,7 @@ Playback pauses on its own:
 - while the screen is asleep or locked
 
 ### Desktop widgets
-Frosted-glass widgets that float above the wallpaper and below your windows. Drag them anywhere.
+Frosted-glass widgets that float above the wallpaper and below your windows. Drag them anywhere, and make any widget bigger or smaller (60–200%) by dragging the grip in its bottom-right corner, from its right-click menu (**Bigger**, **Smaller**, **Actual Size**) or with its **Size** slider in **Library › Widgets**.
 
 | Widget | What it shows |
 |---|---|
@@ -61,6 +61,9 @@ You can still place Apple's own widgets (Weather and others) on the desktop with
 
 #### Custom widgets
 Make your own widgets from any command or script, for data only you have: an internal dashboard, build status, open tickets, on-call rota. In **Library › Widgets › Custom Widgets**, click **New Widget…**, give it a name, an icon and a command, pick how often it refreshes and click **Run Test** to preview it.
+
+- **Start from Example** fills in a working widget: a public weather API, a GitHub repository, an internal API with a token from the Keychain, service health checks, a JSON file on your Mac, every JSON field at once, or plain text. The API examples use `jq`, which is built into macOS 15 and later.
+- **Create with AI…** (or **Copy AI Prompt** in the editor) copies a ready-made prompt for ChatGPT, Claude or any assistant. It explains exactly how the widget runs and what to print, and ends with a few questions about your data. Paste it, answer the questions, copy the assistant's whole reply and click **Paste from AI**: the name, icon, command, refresh and width are filled in and tested.
 
 - The command runs in `zsh` from your home folder, as you, so it can use your VPN, internal CLIs and Keychain. It's stopped after 30 seconds.
 - Plain text is shown as it is. For a richer widget, print one JSON object; every field is optional:

@@ -272,12 +272,6 @@ struct CustomWidgetView: View {
                     footer(result)
                 }
             }
-            .contextMenu {
-                Button("Refresh Now") { runner.run(id) }
-                if let link = runner.results[id]?.output.link {
-                    Button("Open Link") { NSWorkspace.shared.open(link) }
-                }
-            }
         }
     }
 
@@ -374,11 +368,48 @@ final class CustomWidgetDraft: ObservableObject, Identifiable {
     @Published var test: RunResult?
     @Published var testing = false
     @Published var showHelp = false
+    /// Feedback for the AI buttons.
+    @Published var aiMessage: String?
+    @Published var aiFailed = false
 
     init(_ widget: CustomWidget, isNew: Bool) {
         self.widget = widget
         self.isNew = isNew
         showHelp = isNew
+    }
+
+    func copyAIPrompt() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(WidgetTemplates.aiPrompt, forType: .string)
+        aiFailed = false
+        aiMessage = "Prompt copied. Paste it into your AI assistant, answer the questions at the end, then copy its whole reply and click Paste from AI."
+    }
+
+    func pasteFromAI() {
+        guard let text = NSPasteboard.general.string(forType: .string),
+              var w = WidgetTemplates.widget(fromAIReply: text) else {
+            aiFailed = true
+            aiMessage = "Couldn’t find a widget in the clipboard. Copy the AI’s whole reply (it ends with a JSON block that has a \"command\") and try again."
+            return
+        }
+        w.id = widget.id
+        w.on = widget.on
+        w.hideFromSharing = widget.hideFromSharing
+        widget = w
+        aiFailed = false
+        aiMessage = "Filled in from the AI’s reply. Click Run Test to check it."
+        test = nil
+        runTest()
+    }
+
+    func apply(_ ex: WidgetTemplates.Example) {
+        widget.command = ex.command
+        widget.interval = ex.interval
+        if isNew || widget.name == "My Widget" {
+            widget.name = ex.name
+            widget.symbol = ex.symbol
+        }
+        test = nil
     }
 
     func runTest() {
@@ -406,6 +437,7 @@ struct CustomWidgetEditor: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    aiRow
                     form
                     testArea
                     help
@@ -414,9 +446,9 @@ struct CustomWidgetEditor: View {
             }
             Divider()
             HStack {
-                Menu("Insert Example") {
-                    ForEach(Self.examples, id: \.0) { ex in
-                        Button(ex.0) { draft.widget.command = ex.1 }
+                Menu("Start from Example") {
+                    ForEach(WidgetTemplates.examples, id: \.title) { ex in
+                        Button(ex.title) { draft.apply(ex) }
                     }
                 }
                 .fixedSize()
@@ -434,6 +466,24 @@ struct CustomWidgetEditor: View {
             .padding(12)
         }
         .frame(width: 600, height: 640)
+    }
+
+    private var aiRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles").foregroundStyle(.purple)
+                Text("Let an AI assistant write it").font(.headline)
+                Spacer()
+                Button { draft.copyAIPrompt() } label: { Label("Copy AI Prompt", systemImage: "doc.on.doc") }
+                Button { draft.pasteFromAI() } label: { Label("Paste from AI", systemImage: "doc.on.clipboard") }
+            }
+            Text(draft.aiMessage ?? "Copy the prompt into ChatGPT, Claude or any assistant, answer its few questions, and paste its reply back here.")
+                .font(.caption)
+                .foregroundStyle(draft.aiFailed ? Color.orange : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.purple.opacity(0.08)))
     }
 
     private var form: some View {
@@ -475,7 +525,7 @@ struct CustomWidgetEditor: View {
                 .labelsHidden().fixedSize()
             }
             GridRow {
-                Text("Size")
+                Text("Width")
                 Picker("", selection: $draft.widget.size) {
                     ForEach(CustomWidget.Size.allCases) { Text($0.title).tag($0) }
                 }
@@ -523,7 +573,7 @@ struct CustomWidgetEditor: View {
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
-                Text("status can be ok, warn or error (green, orange, red). Keep passwords and tokens out of the command: read them from the Keychain, for example `security find-generic-password -s my-service -w`. Commands that read Desktop, Documents or Downloads make macOS ask you to allow Live Wallpaper first.")
+                Text("status can be ok, warn or error (green, orange, red). Keep passwords and tokens out of the command: read them from the Keychain, for example `security find-generic-password -s my-service -w`. The examples use jq, built into macOS 15 and later. Commands that read Desktop, Documents or Downloads make macOS ask you to allow Live Wallpaper first.")
                     .fixedSize(horizontal: false, vertical: true)
             }
             .font(.callout)
@@ -544,21 +594,6 @@ struct CustomWidgetEditor: View {
       "link": "https://…"             // opened by the ↗ button
     }
     """
-
-    private static let examples: [(String, String)] = [
-        ("Plain text", "date '+%A %d %B'\nuptime | sed 's/.*up/up/'"),
-        ("Big number", #"echo "{\"value\": $(ps -A | tail -n +2 | wc -l | tr -d ' '), \"unit\": \"processes\", \"subtitle\": \"running on this Mac\"}""#),
-        ("List with status", #"""
-        cat <<'EOF'
-        {"title": "Services", "items": [
-          {"label": "API", "value": "up", "status": "ok"},
-          {"label": "Queue", "value": "slow", "status": "warn"},
-          {"label": "Search", "value": "down", "status": "error"}
-        ]}
-        EOF
-        """#),
-        ("Internal JSON endpoint (curl)", "curl -fsS --max-time 20 https://internal.example.com/api/summary"),
-    ]
 }
 
 // MARK: - Gallery section
@@ -577,6 +612,12 @@ struct CustomWidgetsSection: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button {
+                    let d = CustomWidgetDraft(CustomWidget(), isNew: true)
+                    d.copyAIPrompt()
+                    ui.customEditor = d
+                } label: { Label("Create with AI…", systemImage: "sparkles") }
+                .help("Copies a prompt for your AI assistant and opens the editor")
                 Button { ui.customEditor = CustomWidgetDraft(CustomWidget(), isNew: true) } label: {
                     Label("New Widget…", systemImage: "plus")
                 }
@@ -617,6 +658,7 @@ struct CustomWidgetsSection: View {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange).lineLimit(2)
             }
+            if w.on { WidgetSizeRow(id: .custom(w.id), widgets: widgets) }
             Divider()
             HStack {
                 Button("Edit…") { ui.customEditor = CustomWidgetDraft(w, isNew: false) }

@@ -62,14 +62,88 @@ struct WidgetHeader<Trailing: View>: View {
 
 struct WidgetRoot: View {
     let id: WidgetID
+    @ObservedObject var store: WidgetStore = .shared
 
     var body: some View {
-        switch id {
-        case .builtIn(let kind): BuiltInWidget(kind: kind)
-        case .custom(let u): CustomWidgetView(id: u, store: .shared, runner: .shared)
+        ScaledWidget(scale: store.scale(for: id), setScale: { store.setScale($0, for: id) }) {
+            switch id {
+            case .builtIn(let kind): BuiltInWidget(kind: kind)
+            case .custom(let u): CustomWidgetView(id: u, store: .shared, runner: .shared)
+            }
+        }
+        .contextMenu {
+            let scale = store.scale(for: id)
+            if case .custom(let u) = id {
+                Button("Refresh Now") { CustomWidgetRunner.shared.run(u) }
+                if let link = CustomWidgetRunner.shared.results[u]?.output.link {
+                    Button("Open Link") { NSWorkspace.shared.open(link) }
+                }
+                Divider()
+            }
+            Button("Bigger") { store.setScale(scale + 0.1, for: id) }
+                .disabled(scale >= WidgetStore.scaleRange.upperBound)
+            Button("Smaller") { store.setScale(scale - 0.1, for: id) }
+                .disabled(scale <= WidgetStore.scaleRange.lowerBound)
+            Button("Actual Size") { store.setScale(1, for: id) }
+                .disabled(scale == 1)
         }
     }
 }
+
+/// Draws a widget at any size: lays it out at its normal size, then scales the drawing,
+/// and gives the window the scaled size. The grip in the corner resizes it by dragging.
+struct ScaledWidget<Content: View>: View {
+    let scale: Double
+    let setScale: (Double) -> Void
+    @ViewBuilder var content: Content
+    @StateObject private var model = ScaleModel()
+
+    var body: some View {
+        content
+            .fixedSize()
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { model.natural = g.size }
+                    .onChange(of: g.size) { size in model.natural = size }
+            })
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: model.natural == .zero ? nil : model.natural.width * scale,
+                   height: model.natural == .zero ? nil : model.natural.height * scale,
+                   alignment: .topLeading)
+            .overlay(alignment: .bottomTrailing) { grip }
+    }
+
+    private var grip: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 7, weight: .bold))
+            .foregroundStyle(.white.opacity(model.hovering || model.dragStart != nil ? 0.9 : 0.35))
+            .frame(width: 14, height: 14)
+            .contentShape(Rectangle())
+            .padding(3) // sits in the rounded corner, clear of the widget's own buttons
+            .onHover { model.hovering = $0 }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    guard model.natural.width > 0 else { return }
+                    let start = model.dragStart ?? scale
+                    model.dragStart = start
+                    // Follow the pointer along the diagonal, keeping the widget's proportions.
+                    let w = model.natural.width, h = model.natural.height
+                    let dx = value.translation.width / w, dy = value.translation.height / h
+                    setScale(start + (dx + dy) / 2)
+                }
+                .onEnded { _ in model.dragStart = nil })
+            .help("Drag to resize · right-click for sizes")
+    }
+}
+
+@MainActor
+private final class ScaleModel: ObservableObject {
+    @Published var natural: CGSize = .zero
+    @Published var hovering = false
+    @Published var dragStart: Double?
+}
+
+
 
 private struct BuiltInWidget: View {
     let kind: WidgetKind
