@@ -70,7 +70,7 @@ enum WidgetTemplates {
     // MARK: AI prompt
 
     /// A prompt to paste into any AI assistant. The user answers the questions at the end, and the
-    /// assistant replies with a widget definition that "Paste from AI" reads.
+    /// assistant replies with a widget definition; pasting that reply into the command box fills in the widget.
     static var aiPrompt: String {
         let macOS = ProcessInfo.processInfo.operatingSystemVersion
         let jq = FileManager.default.isExecutableFile(atPath: "/usr/bin/jq") ? "jq is available at /usr/bin/jq." : "jq is NOT installed; use osascript -l JavaScript or plain zsh to build JSON."
@@ -106,7 +106,7 @@ enum WidgetTemplates {
         3. Then give the widget as ONE JSON object in a single ```json code block, exactly in this shape:
         {"liveWallpaperWidget": 1, "name": "Short name", "symbol": "an SF Symbols name, e.g. chart.bar", "command": "the full zsh command", "interval": 300, "size": "medium"}
         interval is in seconds: 30, 60, 300, 900, 1800 or 3600. size is small, medium or large.
-        I will copy your reply and click "Paste from AI" in the app.
+        I will copy your whole reply and paste it into the app.
 
         MY ANSWERS
         1. What should the widget show?

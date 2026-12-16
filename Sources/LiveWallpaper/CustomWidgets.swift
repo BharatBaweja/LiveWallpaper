@@ -382,14 +382,26 @@ final class CustomWidgetDraft: ObservableObject, Identifiable {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(WidgetTemplates.aiPrompt, forType: .string)
         aiFailed = false
-        aiMessage = "Prompt copied. Paste it into your AI assistant, answer the questions at the end, then copy its whole reply and click Paste from AI."
+        aiMessage = "Copied. Paste it into ChatGPT, Claude or any assistant and answer the questions at the end. Then copy its whole reply and paste it into Command below."
     }
 
-    func pasteFromAI() {
-        guard let text = NSPasteboard.general.string(forType: .string),
-              var w = WidgetTemplates.widget(fromAIReply: text) else {
+    /// Pastes the clipboard into the command box.
+    func pasteCommand() {
+        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else {
             aiFailed = true
-            aiMessage = "Couldn’t find a widget in the clipboard. Copy the AI’s whole reply (it ends with a JSON block that has a \"command\") and try again."
+            aiMessage = "The clipboard is empty."
+            return
+        }
+        widget.command = text
+    }
+
+    /// Called whenever the command text changes. A pasted AI reply (with its widget JSON)
+    /// fills in the whole widget; anything else is left as the command.
+    func commandChanged() {
+        guard widget.command.contains("liveWallpaperWidget") else { return }
+        guard var w = WidgetTemplates.widget(fromAIReply: widget.command) else {
+            aiFailed = true
+            aiMessage = "That looks like an AI reply, but its widget JSON is incomplete. Copy the whole reply again, including the json block."
             return
         }
         w.id = widget.id
@@ -397,7 +409,7 @@ final class CustomWidgetDraft: ObservableObject, Identifiable {
         w.hideFromSharing = widget.hideFromSharing
         widget = w
         aiFailed = false
-        aiMessage = "Filled in from the AI’s reply. Click Run Test to check it."
+        aiMessage = "Filled in from the AI’s reply: name, icon, command, refresh and width. Testing it now."
         test = nil
         runTest()
     }
@@ -475,9 +487,8 @@ struct CustomWidgetEditor: View {
                 Text("Let an AI assistant write it").font(.headline)
                 Spacer()
                 Button { draft.copyAIPrompt() } label: { Label("Copy AI Prompt", systemImage: "doc.on.doc") }
-                Button { draft.pasteFromAI() } label: { Label("Paste from AI", systemImage: "doc.on.clipboard") }
             }
-            Text(draft.aiMessage ?? "Copy the prompt into ChatGPT, Claude or any assistant, answer its few questions, and paste its reply back here.")
+            Text(draft.aiMessage ?? "Copy the prompt into ChatGPT, Claude or any assistant and answer its few questions. Paste its whole reply into Command below and everything is filled in.")
                 .font(.caption)
                 .foregroundStyle(draft.aiFailed ? Color.orange : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -513,8 +524,14 @@ struct CustomWidgetEditor: View {
                         .font(.system(.body, design: .monospaced))
                         .frame(height: 110)
                         .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.3)))
-                    Text("Runs in zsh from your home folder, as you. Use a script path for anything long.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .onChange(of: draft.widget.command) { _ in draft.commandChanged() }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Button { draft.pasteCommand() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                            .controlSize(.small)
+                            .help("Paste a command, or an AI assistant’s whole reply (⌘V works too)")
+                        Text("A command, or the AI’s whole reply. Runs in zsh from your home folder, as you.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             GridRow {
@@ -612,12 +629,6 @@ struct CustomWidgetsSection: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button {
-                    let d = CustomWidgetDraft(CustomWidget(), isNew: true)
-                    d.copyAIPrompt()
-                    ui.customEditor = d
-                } label: { Label("Create with AI…", systemImage: "sparkles") }
-                .help("Copies a prompt for your AI assistant and opens the editor")
                 Button { ui.customEditor = CustomWidgetDraft(CustomWidget(), isNew: true) } label: {
                     Label("New Widget…", systemImage: "plus")
                 }

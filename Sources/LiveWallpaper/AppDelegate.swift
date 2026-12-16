@@ -15,10 +15,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var libraryWindow: NSWindow?
 
+    /// A menu-bar-only app shows no main menu, but text fields still need one for
+    /// ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z to work.
+    private static func editingMenu() -> NSMenu {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        appItem.submenu = NSMenu()
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        editItem.submenu = edit
+        main.addItem(editItem)
+        return main
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         engine = WallpaperEngine(store: store)
         automation = Automation(store: store)
         widgetManager = WidgetManager(store: widgets)
+        NSApp.mainMenu = Self.editingMenu()
         registerShortcuts()
         ScreensaverSupport.shared.start(store: store)
         Updater.shared.start()

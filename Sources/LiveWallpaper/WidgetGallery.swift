@@ -49,22 +49,23 @@ struct WidgetGallery: View {
     }
 }
 
-/// "Size" slider for a widget that's on the desktop.
+/// Shows a widget's size, with how to change it.
 struct WidgetSizeRow: View {
     let id: WidgetID
     @ObservedObject var widgets: WidgetStore
 
     var body: some View {
-        HStack {
-            Text("Size")
-            Slider(value: Binding(get: { widgets.scale(for: id) }, set: { widgets.setScale($0, for: id) }),
-                   in: WidgetStore.scaleRange, step: 0.05)
-            Text("\(Int((widgets.scale(for: id) * 100).rounded()))%").monospacedDigit().frame(width: 42, alignment: .trailing)
-            Button { widgets.setScale(1, for: id) } label: { Image(systemName: "arrow.counterclockwise") }
-                .buttonStyle(.borderless)
-                .disabled(widgets.scale(for: id) == 1)
-                .help("Actual size")
+        let scale = widgets.scale(for: id)
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right").foregroundStyle(.secondary)
+            Text("Size \(Int((scale * 100).rounded()))% · click the widget on the desktop and drag a corner")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            if scale != 1 {
+                Button("Actual Size") { widgets.setScale(1, for: id) }.buttonStyle(.borderless)
+            }
         }
+        .font(.caption)
     }
 }
 
