@@ -100,7 +100,6 @@ final class LiveWallpaperSaverView: ScreenSaverView {
             log.notice("didstop")
             self?.hostWillStop()
         }
-        }
         animationTimeInterval = 1
         log.notice("init preview=\(isPreview, privacy: .public) frame=\(NSStringFromRect(frame), privacy: .public)")
         // Since macOS 14 the host keeps savers alive after they stop; stop playback ourselves.
@@ -111,7 +110,7 @@ final class LiveWallpaperSaverView: ScreenSaverView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        log.notice("window \(self.window == nil ? "none" : "set", privacy: .public) visible=\(self.window?.occlusionState.contains(.visible) ?? false, privacy: .public)")
+        log.notice("window \(self.window == nil ? "none" : "set", privacy: .public)")
 
     }
 
