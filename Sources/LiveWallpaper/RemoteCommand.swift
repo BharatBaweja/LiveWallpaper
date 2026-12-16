@@ -15,6 +15,8 @@ enum RemoteCommand {
             case "--toggle-pause": return "toggle-pause"
             case "--open-settings": return "open-settings"
             case "--open-library": return "open-library"
+            case "--open-widgets": return "open-widgets"
+            case "--refresh-widgets": return "refresh-widgets"
             case "--speed": return "speed:\(value)"
             case "--transition": return "transition:\(value)"
             case "--display-mode": return "display-mode:\(value)"
@@ -34,6 +36,9 @@ enum RemoteCommand {
         case "toggle-pause": store.paused.toggle()
         case "open-settings": app.showSettings()
         case "open-library": app.showLibrary()
+        case "open-widgets": app.showWidgets()
+        case "refresh-widgets":
+            for w in WidgetStore.shared.customWidgets where w.on { CustomWidgetRunner.shared.run(w.id) }
         case "speed": if let v = Double(value), v >= 0.1, v <= 2 { store.playbackSpeed = v }
         case "transition": if let t = Transition(rawValue: value) { store.transition = t }
         case "display-mode": if let m = DisplayMode(rawValue: value) { store.displayMode = m }

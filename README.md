@@ -59,6 +59,29 @@ Frosted-glass widgets that float above the wallpaper and below your windows. Dra
 
 You can still place Apple's own widgets (Weather and others) on the desktop with **Edit Widgets…**; they appear above the live wallpaper.
 
+#### Custom widgets
+Make your own widgets from any command or script, for data only you have: an internal dashboard, build status, open tickets, on-call rota. In **Library › Widgets › Custom Widgets**, click **New Widget…**, give it a name, an icon and a command, pick how often it refreshes and click **Run Test** to preview it.
+
+- The command runs in `zsh` from your home folder, as you, so it can use your VPN, internal CLIs and Keychain. It's stopped after 30 seconds.
+- Plain text is shown as it is. For a richer widget, print one JSON object; every field is optional:
+
+  ```json
+  {
+    "title": "Open tickets",
+    "value": 12, "unit": "open",
+    "subtitle": "3 due today",
+    "status": "warn",
+    "progress": 0.4,
+    "items": [{"label": "P1", "value": 2, "status": "error"}],
+    "text": "any extra lines",
+    "link": "https://…"
+  }
+  ```
+  `status` is `ok`, `warn` or `error` (green, orange, red). `link` is opened by the ↗ button.
+- **Hide from screen sharing, recordings and screenshots** is on by default, so internal data stays off shared screens.
+- Custom widgets can be part of profiles and are listed in the menu bar's **Widgets** menu. They only run while they're on the desktop.
+- Keep passwords and tokens out of commands: read them from the Keychain, for example `security find-generic-password -s my-service -w`.
+
 ### Profiles
 Save a whole desktop setup and switch with one click. A profile covers the playlist, rotation, sound, widgets and whether desktop icons are hidden. Starter profiles (**Work**, **Chill**, **Presenting**) are included. Profiles can also switch:
 - with **⌃⌥⌘1 – ⌃⌥⌘5**
@@ -118,6 +141,7 @@ The app icon is drawn in code by `Icon/make_icon.swift`. To change it, edit that
 Live Wallpaper makes **no network connections**. Everything stays on your Mac:
 - Library, playlists, profiles, to-dos and settings are kept in the app's preferences (`local.livewallpaper.app`).
 - Still frames are saved in `~/Library/Application Support/LiveWallpaper/`.
+- Custom widgets run only the commands you give them. Those commands may use the network; the app itself does not.
 - The Now Playing widget talks to Spotify or Music on your Mac through AppleScript. macOS asks once for permission. It shows the player's icon rather than album art, because album art would have to be downloaded.
 
 ## Project layout
@@ -137,6 +161,7 @@ Sources/LiveWallpaper/
 ├── WidgetViews.swift      The widgets themselves
 ├── WidgetManager.swift    Widget windows: placement, dragging, layering
 ├── WidgetGallery.swift    Library › Widgets page
+├── CustomWidgets.swift    Custom widgets: model, command runner, view and editor
 ├── Profiles.swift         Profile model, applying, schedules, display trigger
 ├── ProfilesPage.swift     Library › Profiles page
 └── ScreensaverSupport.swift  Installs the screensaver and shares the playlist with it
@@ -164,7 +189,9 @@ LW="/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper"
 "$LW" --transition crossfade          # cut, crossfade, fadeThroughBlack, zoom
 "$LW" --display-mode independent      # same, independent, mirrored, span
 "$LW" --open-library
+"$LW" --open-widgets
 "$LW" --open-settings
+"$LW" --refresh-widgets               # re-run every custom widget now
 ```
 
 ## License

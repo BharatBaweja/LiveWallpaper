@@ -125,7 +125,7 @@ final class ProfileStore: ObservableObject {
         p.paused = wallpapers.paused
         p.scaling = wallpapers.scaling.rawValue
         p.hideIcons = wallpapers.hideDesktopIcons
-        p.widgets = WidgetKind.allCases.filter(widgetStore.isOn).map(\.rawValue)
+        p.widgets = widgetStore.activeIDs.map(\.key)
     }
 
     /// Ready-made Work / Chill / Presenting profiles built from the current library.
@@ -168,7 +168,7 @@ final class ProfileStore: ObservableObject {
             .flatMap { wallpapers.items.contains($0) && !wallpapers.isMissing($0) ? $0 : nil }
         wallpapers.play(playlist: playlist, startingAt: start)
 
-        widgetStore.enabled = Set(p.widgets.compactMap(WidgetKind.init(rawValue:)))
+        widgetStore.setActive(p.widgets)
         widgetStore.hidden = false
         activeID = p.id
     }

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// Library › Widgets: pick which widgets appear on the desktop and customise each one.
 struct WidgetGallery: View {
     @ObservedObject var widgets: WidgetStore
+    @ObservedObject private var ui = LibraryUI.shared
     private let columns = [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)]
 
     var body: some View {
@@ -11,15 +12,15 @@ struct WidgetGallery: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Widgets").font(.title2.bold())
-                    Text("\(widgets.enabled.count) on the desktop · drag them on the desktop to move them")
+                    Text("\(widgets.activeCount) on the desktop · drag them on the desktop to move them")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button(widgets.hidden ? "Show All" : "Hide All") { widgets.hidden.toggle() }
-                    .disabled(widgets.enabled.isEmpty)
+                    .disabled(widgets.activeCount == 0)
                     .help("⌃⌥⌘W")
                 Button("Reset Positions") { widgets.resetPositions() }
-                    .disabled(widgets.enabled.isEmpty)
+                    .disabled(widgets.activeCount == 0)
             }
             .padding(12)
             Divider()
@@ -30,6 +31,19 @@ struct WidgetGallery: View {
                     }
                 }
                 .padding(16)
+                Divider().padding(.horizontal, 16)
+                CustomWidgetsSection(widgets: widgets, runner: .shared, ui: ui)
+                    .padding(16)
+            }
+        }
+        .sheet(item: $ui.customEditor) { draft in
+            CustomWidgetEditor(draft: draft) { saved in
+                if let saved {
+                    widgets.saveCustom(saved)
+                    if saved.on { widgets.hidden = false }
+                    CustomWidgetRunner.shared.run(saved.id)
+                }
+                ui.customEditor = nil
             }
         }
     }

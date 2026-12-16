@@ -25,7 +25,7 @@ if args.contains("--enable-login-item") || args.contains("--disable-login-item")
 // Remote control of the running app, for scripts and Shortcuts:
 //   LiveWallpaper --next | --previous | --toggle-pause | --speed 0.5
 //                 | --transition crossfade | --display-mode independent
-//                 | --open-library | --open-settings
+//                 | --open-library | --open-widgets | --open-settings | --refresh-widgets
 if let cmd = RemoteCommand.parse(args) {
     DistributedNotificationCenter.default().postNotificationName(
         RemoteCommand.notification, object: cmd, userInfo: nil, deliverImmediately: true)

@@ -61,6 +61,17 @@ struct WidgetHeader<Trailing: View>: View {
 }
 
 struct WidgetRoot: View {
+    let id: WidgetID
+
+    var body: some View {
+        switch id {
+        case .builtIn(let kind): BuiltInWidget(kind: kind)
+        case .custom(let u): CustomWidgetView(id: u, store: .shared, runner: .shared)
+        }
+    }
+}
+
+private struct BuiltInWidget: View {
     let kind: WidgetKind
 
     var body: some View {

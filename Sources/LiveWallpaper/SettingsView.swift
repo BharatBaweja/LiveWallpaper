@@ -78,7 +78,7 @@ struct SettingsView: View {
             }
 
             Section("Widgets") {
-                LabeledContent("\(widgets.enabled.count) on the desktop") {
+                LabeledContent("\(widgets.activeCount) on the desktop") {
                     Button("Choose Widgets…") { onOpenWidgets() }
                 }
             }

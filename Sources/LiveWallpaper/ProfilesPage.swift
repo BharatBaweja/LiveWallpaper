@@ -234,6 +234,22 @@ private struct ProfileCard: View {
                 .buttonStyle(.plain)
                 .help(kind.title)
             }
+            ForEach(WidgetStore.shared.customWidgets) { w in
+                let key = WidgetID.custom(w.id).key
+                let on = profile.widgets.contains(key)
+                Button {
+                    var p = profile
+                    if on { p.widgets.removeAll { $0 == key } } else { p.widgets.append(key) }
+                    profiles.update(p)
+                } label: {
+                    Image(systemName: w.symbol)
+                        .frame(width: 30, height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.accentColor : Color.secondary.opacity(0.15)))
+                        .foregroundStyle(on ? .white : .primary)
+                }
+                .buttonStyle(.plain)
+                .help(w.name)
+            }
         }
     }
 

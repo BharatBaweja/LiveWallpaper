@@ -5,10 +5,10 @@ import Combine
 /// A borderless panel that sits just above the desktop icons — over the live wallpaper,
 /// under every normal app window — and can take clicks and typing without activating the app.
 final class WidgetPanel: NSPanel {
-    let kind: WidgetKind
+    let id: WidgetID
 
-    init(kind: WidgetKind) {
-        self.kind = kind
+    init(id: WidgetID) {
+        self.id = id
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 2) // above icons and the wallpaper
@@ -29,8 +29,8 @@ final class WidgetPanel: NSPanel {
 @MainActor
 final class WidgetManager {
     private let store: WidgetStore
-    private var panels: [WidgetKind: WidgetPanel] = [:]
-    private var observers: [WidgetKind: [NSObjectProtocol]] = [:]
+    private var panels: [WidgetID: WidgetPanel] = [:]
+    private var observers: [WidgetID: [NSObjectProtocol]] = [:]
     private var cancellables = Set<AnyCancellable>()
     private var layoutGeneration: Int
 
@@ -55,18 +55,24 @@ final class WidgetManager {
 
     private func sync() {
         var created = false
-        for kind in WidgetKind.allCases {
-            let wanted = store.isOn(kind) && !store.hidden
-            if wanted, panels[kind] == nil {
-                panels[kind] = makePanel(kind)
-                created = true
-            } else if !wanted, let panel = panels.removeValue(forKey: kind) {
-                observers.removeValue(forKey: kind)?.forEach(NotificationCenter.default.removeObserver)
-                panel.orderOut(nil)
+        let wanted = store.hidden ? [] : store.activeIDs
+        for id in wanted where panels[id] == nil {
+            panels[id] = makePanel(id)
+            created = true
+        }
+        for id in panels.keys where !wanted.contains(id) {
+            observers.removeValue(forKey: id)?.forEach(NotificationCenter.default.removeObserver)
+            panels.removeValue(forKey: id)?.orderOut(nil)
+        }
+        // Custom widgets can be hidden from screen sharing and screenshots.
+        for (id, panel) in panels {
+            if case .custom(let u) = id {
+                panel.sharingType = (store.custom(u)?.hideFromSharing ?? true) ? .none : .readOnly
             }
         }
-        SystemStats.shared.setActive(panels[.stats] != nil)
-        NowPlaying.shared.setActive(panels[.nowPlaying] != nil)
+        SystemStats.shared.setActive(panels[.builtIn(.stats)] != nil)
+        NowPlaying.shared.setActive(panels[.builtIn(.nowPlaying)] != nil)
+        CustomWidgetRunner.shared.setActive(Set(panels.keys.compactMap { if case .custom(let u) = $0 { return u } else { return nil } }))
 
         if store.layoutGeneration != layoutGeneration {
             layoutGeneration = store.layoutGeneration
@@ -76,9 +82,9 @@ final class WidgetManager {
         }
     }
 
-    private func makePanel(_ kind: WidgetKind) -> WidgetPanel {
-        let panel = WidgetPanel(kind: kind)
-        let host = NSHostingController(rootView: WidgetRoot(kind: kind))
+    private func makePanel(_ kind: WidgetID) -> WidgetPanel {
+        let panel = WidgetPanel(id: kind)
+        let host = NSHostingController(rootView: WidgetRoot(id: kind))
         host.sizingOptions = [.preferredContentSize] // window follows the widget's size
         host.view.wantsLayer = true
         host.view.layer?.backgroundColor = .clear
@@ -123,7 +129,7 @@ final class WidgetManager {
         var columnRight = area.maxX - margin
         var columnWidth: CGFloat = 0
 
-        for kind in WidgetKind.allCases {
+        for kind in store.activeIDs {
             guard let panel = panels[kind] else { continue }
             if let saved = store.position(for: kind), Self.isOnScreen(saved) {
                 if !onlyOffscreen || panel.frame.maxY != saved.y || panel.frame.minX != saved.x {

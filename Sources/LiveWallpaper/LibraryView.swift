@@ -20,6 +20,8 @@ final class LibraryUI: ObservableObject {
     @Published var selection: SidebarItem? = .all
     /// Non-nil while the playlist editor sheet is open.
     @Published var editor: PlaylistDraft?
+    /// Non-nil while the custom widget editor sheet is open.
+    @Published var customEditor: CustomWidgetDraft?
 }
 
 @MainActor
@@ -159,7 +161,7 @@ struct LibraryView: View {
                 HStack {
                     Label("Widgets", systemImage: "square.grid.2x2")
                     Spacer()
-                    Text("\(widgets.enabled.count)").foregroundStyle(.secondary).font(.caption)
+                    Text("\(widgets.activeCount)").foregroundStyle(.secondary).font(.caption)
                 }
                 .tag(SidebarItem.widgets)
                 HStack {

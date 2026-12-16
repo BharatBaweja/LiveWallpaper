@@ -209,9 +209,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             i.state = widgets.isOn(kind) ? .on : .off
             widgetMenu.addItem(i)
         }
+        if !widgets.customWidgets.isEmpty {
+            widgetMenu.addItem(.separator())
+            for w in widgets.customWidgets {
+                let i = item(w.name, #selector(toggleCustomWidget(_:)))
+                i.representedObject = w.id
+                i.state = w.on ? .on : .off
+                widgetMenu.addItem(i)
+            }
+        }
         widgetMenu.addItem(.separator())
         let hide = item(widgets.hidden ? "Show Widgets" : "Hide Widgets", #selector(toggleWidgetsHidden))
-        hide.isEnabled = !widgets.enabled.isEmpty
+        hide.isEnabled = widgets.activeCount > 0
         widgetMenu.addItem(hide)
         widgetMenu.addItem(item("Reset Widget Positions", #selector(resetWidgetPositions)))
         widgetItem.submenu = widgetMenu
@@ -276,6 +285,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let raw = sender.representedObject as? String, let kind = WidgetKind(rawValue: raw) else { return }
         widgets.set(kind, on: !widgets.isOn(kind))
         if widgets.isOn(kind) { widgets.hidden = false }
+    }
+    @objc func toggleCustomWidget(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID, let w = widgets.custom(id) else { return }
+        widgets.setCustom(id, on: !w.on)
+        if !w.on { widgets.hidden = false }
     }
     @objc func applyProfile(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? UUID { ProfileStore.shared.apply(id) }

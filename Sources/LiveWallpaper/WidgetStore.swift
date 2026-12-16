@@ -42,6 +42,27 @@ enum WidgetKind: String, CaseIterable, Identifiable {
     }
 }
 
+/// Identifies one widget window: a built-in kind or a custom widget.
+enum WidgetID: Hashable {
+    case builtIn(WidgetKind)
+    case custom(UUID)
+
+    /// Stable string form, used for saved positions and in profiles.
+    /// Built-in keys are the kind's raw value, so existing saved positions still apply.
+    var key: String {
+        switch self {
+        case .builtIn(let k): return k.rawValue
+        case .custom(let u): return "custom.\(u.uuidString)"
+        }
+    }
+
+    init?(key: String) {
+        if let k = WidgetKind(rawValue: key) { self = .builtIn(k) }
+        else if key.hasPrefix("custom."), let u = UUID(uuidString: String(key.dropFirst(7))) { self = .custom(u) }
+        else { return nil }
+    }
+}
+
 struct TodoItem: Codable, Identifiable, Hashable {
     var id = UUID()
     var text: String
@@ -84,6 +105,11 @@ final class WidgetStore: ObservableObject {
     @Published var countdownTitle: String { didSet { defaults.set(countdownTitle, forKey: "countdownTitle") } }
     @Published var countdownDate: Date { didSet { defaults.set(countdownDate, forKey: "countdownDate") } }
 
+    // Custom (script) widgets, in the order they were created
+    @Published var customWidgets: [CustomWidget] {
+        didSet { defaults.set(try? JSONEncoder().encode(customWidgets), forKey: "customWidgets") }
+    }
+
     /// Bumped to make the widget windows go back to their default spots.
     @Published private(set) var layoutGeneration = 0
 
@@ -97,24 +123,58 @@ final class WidgetStore: ObservableObject {
         launcherApps = defaults.stringArray(forKey: "launcherApps") ?? []
         countdownTitle = defaults.string(forKey: "countdownTitle") ?? "New Year"
         countdownDate = defaults.object(forKey: "countdownDate") as? Date ?? Self.nextNewYear()
+        customWidgets = defaults.data(forKey: "customWidgets")
+            .flatMap { try? JSONDecoder().decode([CustomWidget].self, from: $0) } ?? []
     }
 
     func isOn(_ kind: WidgetKind) -> Bool { enabled.contains(kind) }
     func set(_ kind: WidgetKind, on: Bool) { if on { enabled.insert(kind) } else { enabled.remove(kind) } }
 
+    /// Every widget on the desktop, built-in and custom, as WidgetID keys.
+    var activeIDs: [WidgetID] {
+        WidgetKind.allCases.filter(isOn).map { .builtIn($0) } + customWidgets.filter(\.on).map { .custom($0.id) }
+    }
+    var activeCount: Int { activeIDs.count }
+
+    /// Turns on exactly these widgets (used by profiles).
+    func setActive(_ keys: [String]) {
+        let ids = keys.compactMap(WidgetID.init(key:))
+        enabled = Set(ids.compactMap { if case .builtIn(let k) = $0 { return k } else { return nil } })
+        let custom = Set(ids.compactMap { if case .custom(let u) = $0 { return u } else { return nil } })
+        for i in customWidgets.indices { customWidgets[i].on = custom.contains(customWidgets[i].id) }
+    }
+
+    // MARK: Custom widgets
+
+    func custom(_ id: UUID) -> CustomWidget? { customWidgets.first { $0.id == id } }
+
+    func saveCustom(_ w: CustomWidget) {
+        if let i = customWidgets.firstIndex(where: { $0.id == w.id }) { customWidgets[i] = w } else { customWidgets.append(w) }
+    }
+
+    func setCustom(_ id: UUID, on: Bool) {
+        if let i = customWidgets.firstIndex(where: { $0.id == id }) { customWidgets[i].on = on }
+    }
+
+    func deleteCustom(_ id: UUID) {
+        customWidgets.removeAll { $0.id == id }
+        defaults.removeObject(forKey: "widgetPos.\(WidgetID.custom(id).key)")
+    }
+
     // MARK: Positions (top-left corner in screen coordinates, so growing widgets keep their header in place)
 
-    func position(for kind: WidgetKind) -> NSPoint? {
-        guard let a = defaults.array(forKey: "widgetPos.\(kind.rawValue)") as? [Double], a.count == 2 else { return nil }
+    func position(for id: WidgetID) -> NSPoint? {
+        guard let a = defaults.array(forKey: "widgetPos.\(id.key)") as? [Double], a.count == 2 else { return nil }
         return NSPoint(x: a[0], y: a[1])
     }
 
-    func setPosition(_ p: NSPoint, for kind: WidgetKind) {
-        defaults.set([Double(p.x), Double(p.y)], forKey: "widgetPos.\(kind.rawValue)")
+    func setPosition(_ p: NSPoint, for id: WidgetID) {
+        defaults.set([Double(p.x), Double(p.y)], forKey: "widgetPos.\(id.key)")
     }
 
     func resetPositions() {
         for kind in WidgetKind.allCases { defaults.removeObject(forKey: "widgetPos.\(kind.rawValue)") }
+        for w in customWidgets { defaults.removeObject(forKey: "widgetPos.\(WidgetID.custom(w.id).key)") }
         layoutGeneration += 1
     }
 
@@ -383,45 +443,63 @@ final class NowPlaying: ObservableObject {
         }
     }
 
+    /// AppleScript runs on its own queue: a reply can take a while, and while macOS asks for
+    /// permission to control a player it doesn't return at all, which must never freeze the app.
+    private let scriptQueue = DispatchQueue(label: "local.livewallpaper.nowplaying")
+    private var refreshing = false
+
     func refresh() {
-        var found: [Track] = []
-        blockedApp = nil
-        runningPlayer = nil
-        for p in Self.players where Self.isRunning(p.bundleID) {
-            runningPlayer = runningPlayer ?? p.name
-            // Only talk to apps that are already open: "tell application" would launch them.
-            let script = """
-            tell application id "\(p.bundleID)"
-                if player state is stopped then return "stopped"
-                set t to current track
-                return {name of t, artist of t, album of t, player state as string, player position, duration of t}
-            end tell
-            """
-            var error: NSDictionary?
-            guard let result = NSAppleScript(source: script)?.executeAndReturnError(&error) else {
-                if let code = error?[NSAppleScript.errorNumber] as? Int, code == -1743 { blockedApp = p.name }
-                continue
+        guard !refreshing else { return }
+        // Only talk to apps that are already open: "tell application" would launch them.
+        let players = Self.players.filter { Self.isRunning($0.bundleID) }
+        refreshing = true
+        scriptQueue.async {
+            var found: [Track] = []
+            var blocked: String?
+            for p in players {
+                let script = """
+                tell application id "\(p.bundleID)"
+                    if player state is stopped then return "stopped"
+                    set t to current track
+                    return {name of t, artist of t, album of t, player state as string, player position, duration of t}
+                end tell
+                """
+                var error: NSDictionary?
+                guard let result = NSAppleScript(source: script)?.executeAndReturnError(&error) else {
+                    if let code = error?[NSAppleScript.errorNumber] as? Int, code == -1743 { blocked = p.name }
+                    continue
+                }
+                guard result.numberOfItems >= 6 else { continue }
+                var duration = result.atIndex(6)?.doubleValue ?? 0
+                if p.name == "Spotify" { duration /= 1000 } // Spotify reports milliseconds
+                found.append(Track(app: p.name, bundleID: p.bundleID,
+                                   title: result.atIndex(1)?.stringValue ?? "",
+                                   artist: result.atIndex(2)?.stringValue ?? "",
+                                   album: result.atIndex(3)?.stringValue ?? "",
+                                   playing: result.atIndex(4)?.stringValue == "playing",
+                                   position: result.atIndex(5)?.doubleValue ?? 0,
+                                   duration: duration))
             }
-            guard result.numberOfItems >= 6 else { continue }
-            var duration = result.atIndex(6)?.doubleValue ?? 0
-            if p.name == "Spotify" { duration /= 1000 } // Spotify reports milliseconds
-            found.append(Track(app: p.name, bundleID: p.bundleID,
-                               title: result.atIndex(1)?.stringValue ?? "",
-                               artist: result.atIndex(2)?.stringValue ?? "",
-                               album: result.atIndex(3)?.stringValue ?? "",
-                               playing: result.atIndex(4)?.stringValue == "playing",
-                               position: result.atIndex(5)?.doubleValue ?? 0,
-                               duration: duration))
+            let best = found.first(where: \.playing) ?? found.first
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.refreshing = false
+                    self.runningPlayer = players.first?.name
+                    self.blockedApp = blocked
+                    if best != self.track { self.track = best }
+                }
+            }
         }
-        let best = found.first(where: \.playing) ?? found.first
-        if best != track { track = best }
     }
 
     func send(_ command: String) {
         guard let t = track else { return }
-        var error: NSDictionary?
-        NSAppleScript(source: "tell application id \"\(t.bundleID)\" to \(command)")?.executeAndReturnError(&error)
-        refresh()
+        let source = "tell application id \"\(t.bundleID)\" to \(command)"
+        scriptQueue.async {
+            var error: NSDictionary?
+            NSAppleScript(source: source)?.executeAndReturnError(&error)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.refresh() } }
+        }
     }
 
     func playPause() { send("playpause") }
