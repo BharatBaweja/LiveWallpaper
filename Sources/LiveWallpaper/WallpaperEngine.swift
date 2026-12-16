@@ -35,97 +35,248 @@ final class WallpaperWindow: NSWindow {
     override var canBecomeMain: Bool { false }
 }
 
-final class WallpaperView: NSView {
-    private var playerLayer: AVPlayerLayer?
-    private var imageView: NSImageView?
+/// One loaded wallpaper file. A video is decoded once and shared by every display showing it;
+/// an image or GIF is decoded once and each display gets its own layer.
+@MainActor
+final class Media {
+    let url: URL
+    let player: AVQueuePlayer?
+    private let looper: AVPlayerLooper?
+    private let frames: [CGImage]
+    private let frameTimes: [NSNumber]
+    private let gifDuration: CFTimeInterval
 
-    var scaling: Scaling = .fill {
-        didSet { applyGravity(); needsLayout = true }
+    init?(url: URL) {
+        guard let kind = MediaKind.of(url) else { return nil }
+        self.url = url
+        switch kind {
+        case .video:
+            let p = AVQueuePlayer()
+            p.preventsDisplaySleepDuringVideoPlayback = false // let the Mac sleep normally
+            p.allowsExternalPlayback = false
+            p.actionAtItemEnd = .advance
+            looper = AVPlayerLooper(player: p, templateItem: AVPlayerItem(url: url))
+            player = p
+            frames = []; frameTimes = []; gifDuration = 0
+        case .image:
+            player = nil; looper = nil
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let count = CGImageSourceGetCount(src)
+            var images: [CGImage] = []
+            var delays: [Double] = []
+            for i in 0..<count {
+                guard let img = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+                images.append(img)
+                delays.append(count > 1 ? Self.delay(src, i) : 0)
+            }
+            guard !images.isEmpty else { return nil }
+            frames = images
+            let total = delays.reduce(0, +)
+            gifDuration = total
+            var times: [NSNumber] = []
+            var t = 0.0
+            for d in delays {
+                times.append(NSNumber(value: total > 0 ? t / total : 0))
+                t += d
+            }
+            frameTimes = times
+        }
     }
+
+    var isAnimatedImage: Bool { frames.count > 1 && gifDuration > 0 }
+
+    /// A fresh layer showing this media.
+    func makeLayer() -> CALayer {
+        if let player { return AVPlayerLayer(player: player) }
+        let l = CALayer()
+        l.contents = frames[0]
+        if isAnimatedImage {
+            let a = CAKeyframeAnimation(keyPath: "contents")
+            a.values = frames
+            a.keyTimes = frameTimes
+            a.duration = gifDuration
+            a.calculationMode = .discrete
+            a.repeatCount = .infinity
+            a.isRemovedOnCompletion = false
+            l.add(a, forKey: "gif")
+        }
+        return l
+    }
+
+    private static func delay(_ src: CGImageSource, _ i: Int) -> Double {
+        let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
+        let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+        let png = props?[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        let d = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+            ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double)
+            ?? (png?[kCGImagePropertyAPNGUnclampedDelayTime] as? Double)
+            ?? (png?[kCGImagePropertyAPNGDelayTime] as? Double) ?? 0.1
+        return d < 0.02 ? 0.1 : d // browsers treat tiny delays as 0.1 s
+    }
+}
+
+/// Draws one display's wallpaper with plain Core Animation layers, so wallpapers can
+/// crossfade, zoom, flip (mirrored mode) or be cut from one big picture (spanned mode).
+final class WallpaperView: NSView {
+    private struct Slot {
+        let media: Media
+        let container: CALayer
+        let content: CALayer
+    }
+    private var slot: Slot?
+    private var outgoing: [Slot] = []
+
+    var url: URL? { slot?.media.url }
+    /// Media still on screen: the current one plus any fading out.
+    var mediaInUse: [Media] { (slot.map { [$0.media] } ?? []) + outgoing.map(\.media) }
+
+    var scaling: Scaling = .fill { didSet { if scaling != oldValue { layoutContent() } } }
+    var mirrored = false { didSet { if mirrored != oldValue { layoutContent() } } }
+    /// Where the whole picture goes, in this view's coordinates (nil = fill this display).
+    /// For spanned mode this is the union of all displays, so each one shows its own part.
+    var contentRect: NSRect? { didSet { if contentRect != oldValue { layoutContent() } } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        let root = CALayer()
+        root.backgroundColor = NSColor.black.cgColor
+        root.masksToBounds = true
+        layer = root      // layer-hosting: we manage the sublayers ourselves
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
-        layer?.masksToBounds = true
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(player: AVPlayer) {
-        clear()
-        let l = AVPlayerLayer(player: player)
-        l.frame = bounds
-        l.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-        layer?.addSublayer(l)
-        playerLayer = l
-        applyGravity()
+    /// Shows `media` (nil = black), handing over from what was there with `transition`.
+    func show(_ media: Media?, transition: Transition, duration: Double) {
+        guard media?.url != url || media == nil && slot != nil else { return }
+        let old = slot
+        slot = nil
+        var effect = transition
+        if old == nil && effect != .cut { effect = .crossfade } // first wallpaper: fade in from black
+        let d = effect == .cut ? 0 : max(0.1, duration)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let media {
+            let container = CALayer()
+            container.frame = layer!.bounds
+            container.masksToBounds = true
+            let content = media.makeLayer()
+            container.addSublayer(content)
+            layer!.addSublayer(container)
+            let s = Slot(media: media, container: container, content: content)
+            slot = s
+            layoutContent()
+            animateIn(container, effect: effect, duration: d)
+        }
+        if let old {
+            outgoing.append(old)
+            if effect == .fadeThroughBlack {
+                fade(old.container, from: 1, to: 0, duration: d / 2, delay: 0)
+                old.container.opacity = 0
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + d + 0.05) { [weak self] in
+                old.container.removeFromSuperlayer()
+                self?.outgoing.removeAll { $0.container === old.container }
+            }
+        }
+        CATransaction.commit()
     }
 
-    func show(image: NSImage) {
-        clear()
-        let iv = NSImageView()
-        iv.image = image
-        iv.animates = true                      // animated GIFs play
-        iv.imageScaling = .scaleAxesIndependently // we size the view ourselves
-        addSubview(iv)
-        imageView = iv
-        needsLayout = true
+    private func animateIn(_ l: CALayer, effect: Transition, duration d: Double) {
+        switch effect {
+        case .cut:
+            break
+        case .crossfade:
+            fade(l, from: 0, to: 1, duration: d, delay: 0)
+        case .fadeThroughBlack:
+            fade(l, from: 0, to: 1, duration: d / 2, delay: d / 2)
+        case .zoom:
+            fade(l, from: 0, to: 1, duration: d, delay: 0)
+            let z = CABasicAnimation(keyPath: "transform.scale")
+            z.fromValue = 1.12
+            z.toValue = 1.0
+            z.duration = d * 2.5 // keeps drifting in after the fade finishes
+            z.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            l.add(z, forKey: "zoom")
+        }
     }
 
-    func setImageAnimating(_ on: Bool) { imageView?.animates = on }
-
-    func clear() {
-        playerLayer?.removeFromSuperlayer()
-        playerLayer = nil
-        imageView?.removeFromSuperview()
-        imageView = nil
+    private func fade(_ l: CALayer, from: Float, to: Float, duration: Double, delay: Double) {
+        let a = CABasicAnimation(keyPath: "opacity")
+        a.fromValue = from
+        a.toValue = to
+        a.duration = duration
+        a.beginTime = delay > 0 ? CACurrentMediaTime() + delay : 0
+        a.fillMode = .backwards
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        l.add(a, forKey: "fade")
     }
 
-    private func applyGravity() {
-        switch scaling {
-        case .fill: playerLayer?.videoGravity = .resizeAspectFill
-        case .fit: playerLayer?.videoGravity = .resizeAspect
-        case .stretch: playerLayer?.videoGravity = .resize
+    /// Pauses or resumes GIF animation at the given speed (videos are driven by their player).
+    func setAnimating(_ on: Bool, speed: Double) {
+        for s in [slot].compactMap({ $0 }) + outgoing where !(s.content is AVPlayerLayer) {
+            let l = s.content
+            if on {
+                if l.speed == 0 {
+                    let paused = l.timeOffset
+                    l.speed = Float(speed)
+                    l.timeOffset = 0
+                    l.beginTime = 0
+                    l.beginTime = l.convertTime(CACurrentMediaTime(), from: nil) - paused
+                } else if l.speed != Float(speed) {
+                    l.speed = Float(speed)
+                }
+            } else if l.speed != 0 {
+                let t = l.convertTime(CACurrentMediaTime(), from: nil)
+                l.speed = 0
+                l.timeOffset = t
+            }
         }
     }
 
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        playerLayer?.frame = bounds
-        CATransaction.commit()
-        if let iv = imageView, let size = iv.image?.size, size.width > 0, size.height > 0 {
-            iv.frame = frame(for: size)
-        }
+        layoutContent()
     }
 
-    private func frame(for size: NSSize) -> NSRect {
-        let b = bounds
-        let sx = b.width / size.width, sy = b.height / size.height
-        let s: CGFloat
-        switch scaling {
-        case .stretch: return b
-        case .fill: s = max(sx, sy)
-        case .fit: s = min(sx, sy)
+    private func layoutContent() {
+        guard let root = layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let target = contentRect ?? root.bounds
+        for s in [slot].compactMap({ $0 }) + outgoing {
+            s.container.frame = root.bounds
+            // bounds + position rather than frame, because of the mirror transform
+            s.content.bounds = CGRect(origin: .zero, size: target.size)
+            s.content.position = CGPoint(x: target.midX, y: target.midY)
+            s.content.transform = mirrored ? CATransform3DMakeScale(-1, 1, 1) : CATransform3DIdentity
+            if let pl = s.content as? AVPlayerLayer {
+                switch scaling {
+                case .fill: pl.videoGravity = .resizeAspectFill
+                case .fit: pl.videoGravity = .resizeAspect
+                case .stretch: pl.videoGravity = .resize
+                }
+            } else {
+                switch scaling {
+                case .fill: s.content.contentsGravity = .resizeAspectFill
+                case .fit: s.content.contentsGravity = .resizeAspect
+                case .stretch: s.content.contentsGravity = .resize
+                }
+            }
         }
-        let w = size.width * s, h = size.height * s
-        return NSRect(x: (b.width - w) / 2, y: (b.height - h) / 2, width: w, height: h)
+        CATransaction.commit()
     }
 }
 
-/// Keeps one wallpaper window per screen and plays the current wallpaper in all of them.
+/// Keeps one wallpaper window per screen and decides what each one shows.
 @MainActor
 final class WallpaperEngine {
     private let store: WallpaperStore
     private var windows: [WallpaperWindow] = []
     private var cancellables = Set<AnyCancellable>()
-
-    private var loadedURL: URL?
-    private var player: AVQueuePlayer?
-    private var looper: AVPlayerLooper?
-    private var image: NSImage?
+    private var syncedURL: URL?
 
     /// Paused because the screen is asleep/locked or the user switched accounts.
     private var systemPaused = false
@@ -173,60 +324,72 @@ final class WallpaperEngine {
     private func rebuildWindows() {
         windows.forEach { $0.orderOut(nil) }
         windows = NSScreen.screens.map { WallpaperWindow(screen: $0) }
-        loadedURL = nil // force media to be attached to the new windows
         update()
     }
 
     func update() {
-        let url = store.current.flatMap { store.isMissing($0) ? nil : $0 }
-        if url != loadedURL { load(url) }
-        windows.forEach {
-            $0.wallpaperView.scaling = store.scaling
-            $0.setHidesIcons(store.hideDesktopIcons)
+        let wanted = store.wallpapers(forDisplays: windows.count)
+        let mode = store.displayMode
+        let span = NSScreen.screens.reduce(NSRect.null) { $0.union($1.frame) }
+
+        // Reuse loaded media (a video plays once, however many displays show it).
+        var loaded: [URL: Media] = [:]
+        for w in windows { for m in w.wallpaperView.mediaInUse { loaded[m.url] = m } }
+
+        for (i, w) in windows.enumerated() {
+            let view = w.wallpaperView
+            view.scaling = store.scaling
+            view.mirrored = mode == .mirrored && i % 2 == 1
+            view.contentRect = mode == .span && windows.count > 1
+                ? span.offsetBy(dx: -w.frame.minX, dy: -w.frame.minY) : nil
+            w.setHidesIcons(store.hideDesktopIcons)
+
+            let url = i < wanted.count ? wanted[i] : nil
+            if url != view.url {
+                var media: Media?
+                if let url {
+                    media = loaded[url] ?? Media(url: url)
+                    loaded[url] = media
+                }
+                view.show(media, transition: store.transition, duration: store.transitionSeconds)
+            }
         }
-        player?.isMuted = store.muted
-        applyPlayback()
-    }
 
-    private func load(_ url: URL?) {
-        loadedURL = url
-        player?.pause()
-        looper = nil
-        player = nil
-        image = nil
-        windows.forEach { $0.wallpaperView.clear() }
-
-        guard let url, let kind = MediaKind.of(url) else {
+        if wanted.contains(where: { $0 != nil }) {
+            windows.forEach { $0.orderFront(nil) }
+        } else {
             windows.forEach { $0.orderOut(nil) }
-            return
         }
 
-        switch kind {
-        case .video:
-            let item = AVPlayerItem(url: url)
-            let p = AVQueuePlayer()
-            p.isMuted = store.muted
-            p.preventsDisplaySleepDuringVideoPlayback = false // let the Mac sleep normally
-            p.allowsExternalPlayback = false
-            looper = AVPlayerLooper(player: p, templateItem: item)
-            player = p
-            windows.forEach { $0.wallpaperView.show(player: p) }
-        case .image:
-            guard let img = NSImage(contentsOf: url) else { return }
-            image = img
-            windows.forEach { $0.wallpaperView.show(image: img) }
+        let primary = wanted.first ?? nil
+        if primary != syncedURL {
+            syncedURL = primary
+            if let primary, store.syncSystemWallpaper, let kind = MediaKind.of(primary) {
+                SystemWallpaper.setStill(from: primary, kind: kind)
+            }
         }
-        windows.forEach { $0.orderFront(nil) }
-
-        if store.syncSystemWallpaper { SystemWallpaper.setStill(from: url, kind: kind) }
+        applyPlayback()
     }
 
     private func applyPlayback() {
         let shouldPlay = !store.paused && !systemPaused && store.autoPauseReason == nil
-        if let player {
-            if shouldPlay { player.play() } else { player.pause() }
+        let speed = min(max(store.playbackSpeed, 0.1), 2)
+        let primaryURL = windows.first?.wallpaperView.url
+        var seen = Set<ObjectIdentifier>()
+        for w in windows {
+            w.wallpaperView.setAnimating(shouldPlay, speed: speed)
+            for m in w.wallpaperView.mediaInUse {
+                guard let p = m.player, seen.insert(ObjectIdentifier(p)).inserted else { continue }
+                // Only the main display's wallpaper may make sound.
+                p.isMuted = store.muted || m.url != primaryURL
+                p.defaultRate = Float(speed)
+                if shouldPlay {
+                    if p.rate != Float(speed) { p.rate = Float(speed) }
+                } else if p.rate != 0 {
+                    p.pause()
+                }
+            }
         }
-        windows.forEach { $0.wallpaperView.setImageAnimating(shouldPlay) }
     }
 }
 

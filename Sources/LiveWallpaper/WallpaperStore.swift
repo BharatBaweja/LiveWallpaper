@@ -13,6 +13,34 @@ enum Scaling: String, CaseIterable {
     }
 }
 
+/// How one wallpaper hands over to the next.
+enum Transition: String, CaseIterable {
+    case cut, crossfade, fadeThroughBlack, zoom
+
+    var title: String {
+        switch self {
+        case .cut: return "Cut"
+        case .crossfade: return "Crossfade"
+        case .fadeThroughBlack: return "Fade through black"
+        case .zoom: return "Crossfade with slow zoom"
+        }
+    }
+}
+
+/// What plays on each display when more than one is connected.
+enum DisplayMode: String, CaseIterable {
+    case same, independent, mirrored, span
+
+    var title: String {
+        switch self {
+        case .same: return "Same on every display"
+        case .independent: return "Different on each display"
+        case .mirrored: return "Mirrored (every other display flipped)"
+        case .span: return "One wallpaper spanning all displays"
+        }
+    }
+}
+
 enum MediaKind {
     case video, image
 
@@ -53,6 +81,14 @@ final class WallpaperStore: ObservableObject {
         static let pauseOnBattery = "pauseOnBattery"
         static let pauseInLowPower = "pauseInLowPower"
         static let pauseWhenCovered = "pauseWhenCovered"
+        static let coverThreshold = "coverThreshold"
+        static let pauseIgnoredApps = "pauseIgnoredApps"
+        static let pauseOnThermal = "pauseOnThermal"
+        static let pauseWhenCameraOn = "pauseWhenCameraOn"
+        static let transition = "transition"
+        static let transitionSeconds = "transitionSeconds"
+        static let playbackSpeed = "playbackSpeed"
+        static let displayMode = "displayMode"
     }
 
     // MARK: Library
@@ -86,6 +122,12 @@ final class WallpaperStore: ObservableObject {
     /// User pause; not persisted so the wallpaper always plays after relaunch.
     @Published var paused = false
 
+    /// Playback rate for videos and GIFs (1 = normal, 0.5 = half speed).
+    @Published var playbackSpeed: Double { didSet { defaults.set(playbackSpeed, forKey: Key.playbackSpeed) } }
+    @Published var transition: Transition { didSet { defaults.set(transition.rawValue, forKey: Key.transition) } }
+    @Published var transitionSeconds: Double { didSet { defaults.set(transitionSeconds, forKey: Key.transitionSeconds) } }
+    @Published var displayMode: DisplayMode { didSet { defaults.set(displayMode.rawValue, forKey: Key.displayMode) } }
+
     // MARK: Rotation
 
     /// Minutes between automatic wallpaper changes; 0 = off.
@@ -108,6 +150,12 @@ final class WallpaperStore: ObservableObject {
     @Published var pauseOnBattery: Bool { didSet { defaults.set(pauseOnBattery, forKey: Key.pauseOnBattery) } }
     @Published var pauseInLowPower: Bool { didSet { defaults.set(pauseInLowPower, forKey: Key.pauseInLowPower) } }
     @Published var pauseWhenCovered: Bool { didSet { defaults.set(pauseWhenCovered, forKey: Key.pauseWhenCovered) } }
+    /// Pause once this share of every display is hidden behind windows (0.3–1.0).
+    @Published var coverThreshold: Double { didSet { defaults.set(coverThreshold, forKey: Key.coverThreshold) } }
+    /// Bundle IDs whose windows never count as covering the desktop.
+    @Published var pauseIgnoredApps: [String] { didSet { defaults.set(pauseIgnoredApps, forKey: Key.pauseIgnoredApps) } }
+    @Published var pauseOnThermal: Bool { didSet { defaults.set(pauseOnThermal, forKey: Key.pauseOnThermal) } }
+    @Published var pauseWhenCameraOn: Bool { didSet { defaults.set(pauseWhenCameraOn, forKey: Key.pauseWhenCameraOn) } }
     /// Why playback is paused automatically right now (nil = not auto-paused). Set by Automation.
     @Published var autoPauseReason: String?
 
@@ -127,6 +175,14 @@ final class WallpaperStore: ObservableObject {
         pauseOnBattery = defaults.object(forKey: Key.pauseOnBattery) as? Bool ?? true
         pauseInLowPower = defaults.object(forKey: Key.pauseInLowPower) as? Bool ?? true
         pauseWhenCovered = defaults.object(forKey: Key.pauseWhenCovered) as? Bool ?? true
+        coverThreshold = defaults.object(forKey: Key.coverThreshold) as? Double ?? 0.75
+        pauseIgnoredApps = defaults.stringArray(forKey: Key.pauseIgnoredApps) ?? []
+        pauseOnThermal = defaults.object(forKey: Key.pauseOnThermal) as? Bool ?? true
+        pauseWhenCameraOn = defaults.object(forKey: Key.pauseWhenCameraOn) as? Bool ?? true
+        playbackSpeed = defaults.object(forKey: Key.playbackSpeed) as? Double ?? 1
+        transition = Transition(rawValue: defaults.string(forKey: Key.transition) ?? "") ?? .crossfade
+        transitionSeconds = defaults.object(forKey: Key.transitionSeconds) as? Double ?? 1.5
+        displayMode = DisplayMode(rawValue: defaults.string(forKey: Key.displayMode) ?? "") ?? .same
     }
 
     /// Adds files (and the media files inside any folders) to the library.
@@ -231,6 +287,20 @@ final class WallpaperStore: ObservableObject {
             if !pool.isEmpty { return pool }
         }
         return available
+    }
+
+    /// What each display shows, primary display first. Only "Different on each display"
+    /// gives the other displays their own wallpapers: the ones after the current one in rotation.
+    func wallpapers(forDisplays count: Int) -> [URL?] {
+        let primary = current.flatMap { isMissing($0) ? nil : $0 }
+        guard count > 1, displayMode == .independent, let primary else {
+            return Array(repeating: primary, count: max(count, 1))
+        }
+        let pool = rotationPool
+        let others = pool.filter { $0 != primary }
+        guard !others.isEmpty else { return Array(repeating: primary, count: count) }
+        let start = pool.firstIndex(of: primary) ?? 0
+        return [primary] + (1..<count).map { others[(start + $0 - 1) % others.count] }
     }
 
     /// Next wallpaper from the rotation pool.

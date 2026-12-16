@@ -4,6 +4,7 @@ import ServiceManagement
 struct SettingsView: View {
     @ObservedObject var store: WallpaperStore
     @ObservedObject var widgets: WidgetStore
+    @ObservedObject private var monitor = PauseMonitor.shared
     let shortcuts: [HotKeys.Shortcut]
     var onOpenWidgets: () -> Void
 
@@ -29,10 +30,42 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            Section("Playback") {
+                Picker("Speed", selection: $store.playbackSpeed) {
+                    ForEach(Self.speeds, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                Picker("Transition", selection: $store.transition) {
+                    ForEach(Transition.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if store.transition != .cut {
+                    LabeledContent("Transition length") {
+                        HStack {
+                            Slider(value: $store.transitionSeconds, in: 0.5...4, step: 0.5)
+                            Text(String(format: "%.1f s", store.transitionSeconds)).monospacedDigit().frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                }
+                Picker("Displays", selection: $store.displayMode) {
+                    ForEach(DisplayMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text(displayNote).font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Pause automatically") {
                 Toggle("On battery power", isOn: $store.pauseOnBattery)
                 Toggle("In Low Power Mode", isOn: $store.pauseInLowPower)
-                Toggle("When an app covers the whole screen", isOn: $store.pauseWhenCovered)
+                Toggle("When the Mac is running hot", isOn: $store.pauseOnThermal)
+                Toggle("While a camera is in use", isOn: $store.pauseWhenCameraOn)
+                Toggle("When windows cover the desktop", isOn: $store.pauseWhenCovered)
+                if store.pauseWhenCovered {
+                    LabeledContent("Pause at") {
+                        HStack {
+                            Slider(value: $store.coverThreshold, in: 0.3...0.95, step: 0.05)
+                            Text("\(Int((store.coverThreshold * 100).rounded()))% covered").monospacedDigit().frame(width: 90, alignment: .trailing)
+                        }
+                    }
+                    coveringApps
+                }
                 LabeledContent("Status", value: status)
             }
 
@@ -62,8 +95,57 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 520)
+        .frame(minHeight: 420, idealHeight: 760, maxHeight: .infinity)
+    }
+
+    private static let speeds: [(Double, String)] = [
+        (0.25, "¼× (very slow)"), (0.5, "½× (slow)"), (0.75, "¾×"), (1, "Normal"), (1.25, "1¼×"), (1.5, "1½×"),
+    ]
+
+    private var displayNote: String {
+        let n = NSScreen.screens.count
+        let count = n == 1 ? "One display is connected now, so this applies when you add another." : "\(n) displays are connected."
+        return count + " “Different on each display” plays the next wallpapers in rotation on the other displays."
+    }
+
+    /// Which apps cover the desktop right now; ignored apps don't count towards pausing.
+    @ViewBuilder
+    private var coveringApps: some View {
+        let cover = monitor.coverage
+        LabeledContent("Covered now", value: "\(Int((cover.fraction * 100).rounded()))% (least covered display)")
+        ForEach(cover.apps) { app in
+            HStack {
+                Text(app.name).foregroundStyle(app.ignored ? .secondary : .primary)
+                Spacer()
+                Text("\(Int((app.fraction * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+                Toggle("Ignore", isOn: Binding(
+                    get: { store.pauseIgnoredApps.contains(app.bundleID) },
+                    set: { setIgnored(app.bundleID, $0) }))
+                    .toggleStyle(.checkbox)
+                    .help("Don’t count this app’s windows as covering the desktop")
+            }
+            .padding(.leading, 12)
+        }
+        let hidden = store.pauseIgnoredApps.filter { id in !cover.apps.contains { $0.bundleID == id } }
+        if !hidden.isEmpty {
+            LabeledContent("Also ignored") {
+                HStack {
+                    Text(hidden.map(Self.appName).joined(separator: ", ")).lineLimit(2).foregroundStyle(.secondary)
+                    Button("Clear") { store.pauseIgnoredApps.removeAll { hidden.contains($0) } }
+                }
+            }
+        }
+    }
+
+    private func setIgnored(_ id: String, _ on: Bool) {
+        store.pauseIgnoredApps.removeAll { $0 == id }
+        if on { store.pauseIgnoredApps.append(id) }
+    }
+
+    private static func appName(_ bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID }
+        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
 
     private var status: String {

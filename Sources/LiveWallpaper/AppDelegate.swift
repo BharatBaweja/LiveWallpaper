@@ -20,6 +20,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         automation = Automation(store: store)
         widgetManager = WidgetManager(store: widgets)
         registerShortcuts()
+        DistributedNotificationCenter.default().addObserver(
+            forName: RemoteCommand.notification, object: nil, queue: .main) { [weak self] note in
+            guard let cmd = note.object as? String else { return }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                RemoteCommand.run(cmd, store: self.store, app: self)
+            }
+        }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "play.rectangle.on.rectangle",
@@ -126,6 +134,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scaling.submenu = scaleMenu
         menu.addItem(scaling)
 
+        let speed = NSMenuItem(title: "Speed", action: nil, keyEquivalent: "")
+        let speedMenu = NSMenu()
+        for (value, title) in [(0.25, "¼×"), (0.5, "½×"), (0.75, "¾×"), (1.0, "Normal"), (1.25, "1¼×"), (1.5, "1½×")] {
+            let i = item(title, #selector(setSpeed(_:)))
+            i.representedObject = value
+            i.state = abs(store.playbackSpeed - value) < 0.01 ? .on : .off
+            speedMenu.addItem(i)
+        }
+        speed.submenu = speedMenu
+        menu.addItem(speed)
+
+        let transition = NSMenuItem(title: "Transition", action: nil, keyEquivalent: "")
+        let transitionMenu = NSMenu()
+        for t in Transition.allCases {
+            let i = item(t.title, #selector(setTransition(_:)))
+            i.representedObject = t.rawValue
+            i.state = store.transition == t ? .on : .off
+            transitionMenu.addItem(i)
+        }
+        transition.submenu = transitionMenu
+        menu.addItem(transition)
+
+        if NSScreen.screens.count > 1 {
+            let displays = NSMenuItem(title: "Displays", action: nil, keyEquivalent: "")
+            let displayMenu = NSMenu()
+            for m in DisplayMode.allCases {
+                let i = item(m.title, #selector(setDisplayMode(_:)))
+                i.representedObject = m.rawValue
+                i.state = store.displayMode == m ? .on : .off
+                displayMenu.addItem(i)
+            }
+            displays.submenu = displayMenu
+            menu.addItem(displays)
+        }
+
         let off = item("Turn Off Live Wallpaper", #selector(turnOff))
         off.isEnabled = store.current != nil
         menu.addItem(off)
@@ -207,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                     onOpenWidgets: { [weak self] in self?.showWidgets() })
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
             w.title = "Live Wallpaper Settings"
-            w.styleMask.remove(.resizable)
+            w.setContentSize(NSSize(width: 520, height: min(760, (NSScreen.main?.visibleFrame.height ?? 800) - 80)))
             w.isReleasedWhenClosed = false
             w.center()
             settingsWindow = w
@@ -261,6 +304,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let raw = sender.representedObject as? String, let s = Scaling(rawValue: raw) {
             store.scaling = s
         }
+    }
+
+    @objc func setSpeed(_ sender: NSMenuItem) {
+        if let v = sender.representedObject as? Double { store.playbackSpeed = v }
+    }
+
+    @objc func setTransition(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let t = Transition(rawValue: raw) { store.transition = t }
+    }
+
+    @objc func setDisplayMode(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let m = DisplayMode(rawValue: raw) { store.displayMode = m }
     }
 
     @objc func toggleLogin() {

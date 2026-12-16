@@ -18,6 +18,9 @@
 - Sits behind your desktop icons and windows; clicks pass straight through to the desktop.
 - Works on every connected display and adjusts when displays are plugged in or removed.
 - **Fill, Fit or Stretch** scaling, with sound muted by default.
+- **Transitions** between wallpapers: cut, crossfade, fade through black, or crossfade with a slow zoom, from 0.5 to 4 seconds.
+- **Playback speed** from ¼× (calm slow motion) to 1½×, for videos and GIFs.
+- **Multiple displays:** the same wallpaper everywhere, a different one on each display, mirrored (every other display flipped), or one wallpaper spanning all displays.
 - Optionally sets a still frame as the macOS wallpaper, so Mission Control, Spaces and the login screen match.
 
 ### Library and playlists
@@ -29,7 +32,9 @@
 Playback pauses on its own:
 - on battery power
 - in Low Power Mode
-- when an app covers the whole screen
+- when the Mac is running hot
+- while a camera is in use (it only asks macOS whether a camera is on; it never opens the camera)
+- when windows cover the desktop, at a threshold you choose (75% by default). Settings shows which apps are covering it right now and lets you ignore some, such as apps with a transparent full-screen window.
 - while the screen is asleep or locked
 
 ### Desktop widgets
@@ -113,9 +118,10 @@ Sources/LiveWallpaper/
 ├── main.swift             App entry point and command-line switches
 ├── AppDelegate.swift      Menu bar menu, windows, keyboard shortcuts
 ├── WallpaperStore.swift   Library, playlists, rotation and playback settings
-├── WallpaperEngine.swift  Desktop-level windows and video/image playback
-├── Automation.swift       Smart pause, timed rotation, profile triggers
+├── WallpaperEngine.swift  Desktop-level windows, playback, transitions, display modes
+├── Automation.swift       Smart pause (coverage, power, heat, camera), rotation, profile triggers
 ├── HotKeys.swift          System-wide shortcuts (Carbon, no permissions needed)
+├── RemoteCommand.swift    Command-line control of the running app
 ├── LibraryView.swift      Library window, playlist editor, thumbnails
 ├── SettingsView.swift     Settings window
 ├── WidgetStore.swift      Widget data: to-dos, focus timer, system stats, Now Playing
@@ -131,9 +137,22 @@ build.sh                   Builds and bundles the .app
 ## Command-line switches
 
 ```bash
-"/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper" --enable-login-item
-"/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper" --disable-login-item
-"/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper" --login-item-status
+LW="/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper"
+
+# Launch at login
+"$LW" --enable-login-item
+"$LW" --disable-login-item
+"$LW" --login-item-status
+
+# Control the running app (handy in Shortcuts or scripts)
+"$LW" --next
+"$LW" --previous
+"$LW" --toggle-pause
+"$LW" --speed 0.5                     # 0.1 to 2
+"$LW" --transition crossfade          # cut, crossfade, fadeThroughBlack, zoom
+"$LW" --display-mode independent      # same, independent, mirrored, span
+"$LW" --open-library
+"$LW" --open-settings
 ```
 
 ## License
