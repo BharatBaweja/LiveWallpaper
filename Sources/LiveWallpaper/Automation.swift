@@ -8,6 +8,8 @@ import CoreMediaIO
 final class Automation {
     private let store: WallpaperStore
     private var timer: Timer?
+    /// The current automatic pause is because windows cover the desktop.
+    private var coveragePaused = false
 
     init(store: WallpaperStore) {
         self.store = store
@@ -18,12 +20,26 @@ final class Automation {
 
         // React immediately to the events that usually change coverage or power.
         let ws = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
-            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                // Give window animations (e.g. entering full screen) a moment to settle.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Arriving on a Space: resume at once rather than sit frozen while the
+                // window list settles. If this Space is covered too, the re-check pauses again.
+                guard let self else { return }
+                if self.store.autoPauseReason != nil, self.coveragePaused {
+                    self.coveragePaused = false
+                    self.store.autoPauseReason = nil
+                }
+            }
+            for delay in [0.35, 1.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                     MainActor.assumeIsolated { self?.tick() }
                 }
+            }
+        }
+        ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            // Give window animations (e.g. entering full screen) a moment to settle.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                MainActor.assumeIsolated { self?.tick() }
             }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
@@ -42,6 +58,7 @@ final class Automation {
     func tick() {
         ProfileStore.shared.checkSchedule()
         let reason = currentPauseReason()
+        coveragePaused = reason?.hasPrefix("desktop") ?? false
         if store.autoPauseReason != reason { store.autoPauseReason = reason }
         if !store.paused { store.rotateIfDue() }
     }

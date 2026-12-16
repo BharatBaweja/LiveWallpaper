@@ -277,6 +277,7 @@ final class WallpaperEngine {
     private var windows: [WallpaperWindow] = []
     private var cancellables = Set<AnyCancellable>()
     private var syncedURL: URL?
+    private var wasPlaying = true
 
     /// Paused because the screen is asleep/locked or the user switched accounts.
     private var systemPaused = false
@@ -383,6 +384,14 @@ final class WallpaperEngine {
         let shouldPlay = !store.paused && !systemPaused && store.autoPauseReason == nil
         let speed = min(max(store.playbackSpeed, 0.1), 2)
         let primaryURL = windows.first?.wallpaperView.url
+        // On pausing, make the macOS still the exact frame shown, so Mission Control and
+        // Space switches show the same picture instead of jumping to the first frame.
+        if wasPlaying, !shouldPlay, store.syncSystemWallpaper, let url = primaryURL,
+           let media = windows.first?.wallpaperView.mediaInUse.first(where: { $0.url == url }),
+           let p = media.player {
+            SystemWallpaper.setFrame(of: url, at: p.currentTime())
+        }
+        wasPlaying = shouldPlay
         var seen = Set<ObjectIdentifier>()
         for w in windows {
             w.wallpaperView.setAnimating(shouldPlay, speed: speed)
@@ -422,6 +431,28 @@ enum SystemWallpaper {
             }
         }
     }
+
+    /// Sets the frame at `time` as the desktop picture (used when playback pauses).
+    /// Alternates between two files because macOS caches desktop pictures by path.
+    @MainActor
+    static func setFrame(of video: URL, at time: CMTime) {
+        frameToggle.toggle()
+        let out = stillURL(for: video).deletingPathExtension()
+            .appendingPathExtension(frameToggle ? "a.jpg" : "b.jpg")
+        Task {
+            let gen = AVAssetImageGenerator(asset: AVURLAsset(url: video))
+            gen.appliesPreferredTrackTransform = true
+            gen.requestedTimeToleranceBefore = .zero
+            gen.requestedTimeToleranceAfter = .zero
+            let at = time.isValid && time.isNumeric ? time : .zero // not loaded yet: first frame
+            guard let cg = try? await gen.image(at: at).image,
+                  let jpg = NSBitmapImageRep(cgImage: cg)
+                    .representation(using: .jpeg, properties: [.compressionFactor: 0.92]) else { return }
+            do { try jpg.write(to: out) } catch { return }
+            apply(out)
+        }
+    }
+    @MainActor private static var frameToggle = false
 
     /// Sets the last still on the current Space if it shows something else.
     @MainActor
