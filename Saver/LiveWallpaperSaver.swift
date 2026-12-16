@@ -80,6 +80,9 @@ final class LiveWallpaperSaverView: ScreenSaverView {
     private var clips: [ObjectIdentifier: Clip] = [:]
     private var stopping = false
     private var frameTimer: Timer?
+    private var playing = false
+    /// The real screensaver has been dismissed: never start again in this process.
+    private var ended = false
 
     override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
@@ -93,6 +96,14 @@ final class LiveWallpaperSaverView: ScreenSaverView {
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(hostWillStop),
             name: Notification.Name("com.apple.screensaver.willstop"), object: nil)
+        // Since macOS 14 the host may not call startAnimation until the screensaver is dismissed,
+        // so the full-screen saver starts itself as soon as it exists.
+        if !isPreview { DispatchQueue.main.async { [weak self] in self?.beginPlayback() } }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, !isPreview { beginPlayback() }
     }
 
     required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -111,6 +122,13 @@ final class LiveWallpaperSaverView: ScreenSaverView {
 
     override func startAnimation() {
         super.startAnimation()
+        log.notice("startAnimation preview=\(self.isPreview, privacy: .public) ended=\(self.ended, privacy: .public)")
+        beginPlayback()
+    }
+
+    private func beginPlayback() {
+        guard !playing, !ended else { return }
+        playing = true
         stopping = false
         load()
         log.notice("start preview=\(self.isPreview, privacy: .public) files=\(self.order.count, privacy: .public)")
@@ -130,7 +148,17 @@ final class LiveWallpaperSaverView: ScreenSaverView {
     override func stopAnimation() {
         super.stopAnimation()
         log.notice("stop preview=\(self.isPreview, privacy: .public)")
-        if isPreview { stopAll() } else { freeze() }
+        if isPreview { stopAll(); playing = false } else { end() }
+    }
+
+    /// The full-screen screensaver was dismissed. Hold the current frame while macOS fades out
+    /// (removing it would flash black), then quit: the host otherwise stays running and may
+    /// even start us again after the screensaver is gone.
+    private func end() {
+        guard !ended else { return }
+        ended = true
+        freeze()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { exit(0) }
     }
 
     /// Since macOS 14 the host neither calls stopAnimation reliably nor quits afterwards,
@@ -138,9 +166,8 @@ final class LiveWallpaperSaverView: ScreenSaverView {
     /// (removing it would flash black while the screensaver fades out), then quit.
     @objc private func hostWillStop() {
         log.notice("willstop preview=\(self.isPreview, privacy: .public)")
-        guard !isPreview else { stopAll(); return }
-        freeze()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { exit(0) }
+        guard !isPreview else { stopAll(); playing = false; return }
+        end()
     }
 
     override func animateOneFrame() {} // frames are drawn by frameTimer
