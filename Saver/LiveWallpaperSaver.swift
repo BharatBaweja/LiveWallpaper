@@ -1,5 +1,60 @@
 import ScreenSaver
 import AVFoundation
+import os
+
+private let log = Logger(subsystem: "local.livewallpaper.saver", category: "saver")
+
+/// One playing clip. Frames are pulled from the player and set as plain layer contents:
+/// inside macOS's full-screen screensaver host an AVPlayerLayer decodes but never updates on screen.
+private final class Clip {
+    let layer = CALayer()
+    let player: AVPlayer
+    private let output: AVPlayerItemVideoOutput
+    private var endObserver: NSObjectProtocol?
+    private var ticks = 0, drawn = 0
+
+    init(url: URL, gravity: CALayerContentsGravity, rate: Float) {
+        let item = AVPlayerItem(url: url)
+        output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()])
+        item.add(output)
+        player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        player.actionAtItemEnd = .none
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        // Loop by rewinding at the end.
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            self?.player.seek(to: .zero)
+        }
+        layer.contentsGravity = gravity
+        player.defaultRate = rate
+        player.rate = rate
+    }
+
+    deinit { if let endObserver { NotificationCenter.default.removeObserver(endObserver) } }
+
+    /// Shows the newest decoded frame, if there is one.
+    func drawFrame() {
+        ticks += 1
+        if ticks == 120 {
+            log.notice("clip drawn=\(self.drawn, privacy: .public) of \(self.ticks, privacy: .public) ticks, t=\(self.player.currentTime().seconds, privacy: .public)")
+        }
+        let t = output.itemTime(forHostTime: CACurrentMediaTime())
+        guard output.hasNewPixelBuffer(forItemTime: t),
+              let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil),
+              let surface = CVPixelBufferGetIOSurface(pb)?.takeUnretainedValue() else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = surface
+        CATransaction.commit()
+        drawn += 1
+    }
+
+    func pause() { player.pause() }
+    func stop() { player.pause(); player.replaceCurrentItem(with: nil) }
+}
 
 /// What the Live Wallpaper app shares with the screensaver
 /// (~/Library/Application Support/LiveWallpaper/Screensaver/manifest.json).
@@ -22,7 +77,9 @@ final class LiveWallpaperSaverView: ScreenSaverView {
     private var index = 0
     private var timer: Timer?
     private var currentLayer: CALayer?
-    private var players: [ObjectIdentifier: (AVQueuePlayer, AVPlayerLooper)] = [:]
+    private var clips: [ObjectIdentifier: Clip] = [:]
+    private var stopping = false
+    private var frameTimer: Timer?
 
     override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
@@ -31,6 +88,7 @@ final class LiveWallpaperSaverView: ScreenSaverView {
         layer = root
         wantsLayer = true
         animationTimeInterval = 1
+        log.notice("init preview=\(isPreview, privacy: .public) frame=\(NSStringFromRect(frame), privacy: .public)")
         // Since macOS 14 the host keeps savers alive after they stop; stop playback ourselves.
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(hostWillStop),
@@ -53,8 +111,15 @@ final class LiveWallpaperSaverView: ScreenSaverView {
 
     override func startAnimation() {
         super.startAnimation()
+        stopping = false
         load()
+        log.notice("start preview=\(self.isPreview, privacy: .public) files=\(self.order.count, privacy: .public)")
         showNext(fade: false)
+        // Pull frames on our own timer: the host doesn't reliably call animateOneFrame.
+        frameTimer?.invalidate()
+        let ft = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.drawFrames() }
+        RunLoop.main.add(ft, forMode: .common)
+        frameTimer = ft
         guard order.count > 1, let m = manifest else { return }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: max(10, m.clipSeconds), repeats: true) { [weak self] _ in
@@ -64,12 +129,26 @@ final class LiveWallpaperSaverView: ScreenSaverView {
 
     override func stopAnimation() {
         super.stopAnimation()
-        stopAll()
+        log.notice("stop preview=\(self.isPreview, privacy: .public)")
+        if isPreview { stopAll() } else { freeze() }
     }
 
-    @objc private func hostWillStop() { stopAll() }
+    /// Since macOS 14 the host neither calls stopAnimation reliably nor quits afterwards,
+    /// which would leave the videos decoding in the background. Freeze on the current frame
+    /// (removing it would flash black while the screensaver fades out), then quit.
+    @objc private func hostWillStop() {
+        log.notice("willstop preview=\(self.isPreview, privacy: .public)")
+        guard !isPreview else { stopAll(); return }
+        freeze()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { exit(0) }
+    }
 
-    override func animateOneFrame() {} // Core Animation does the drawing
+    override func animateOneFrame() {} // frames are drawn by frameTimer
+
+    private func drawFrames() {
+        guard !stopping else { return }
+        for c in clips.values { c.drawFrame() }
+    }
 
     override var hasConfigureSheet: Bool { false }
 
@@ -102,16 +181,11 @@ final class LiveWallpaperSaverView: ScreenSaverView {
             l.contentsGravity = m.scaling == "fit" ? .resizeAspect : m.scaling == "stretch" ? .resize : .resizeAspectFill
             new = l
         } else {
-            let p = AVQueuePlayer()
-            p.isMuted = true
-            p.preventsDisplaySleepDuringVideoPlayback = false
-            let looper = AVPlayerLooper(player: p, templateItem: AVPlayerItem(url: url))
-            let l = AVPlayerLayer(player: p)
-            l.videoGravity = m.scaling == "fit" ? .resizeAspect : m.scaling == "stretch" ? .resize : .resizeAspectFill
-            players[ObjectIdentifier(l)] = (p, looper)
-            p.defaultRate = Float(min(max(m.speed, 0.1), 2))
-            p.rate = p.defaultRate
-            new = l
+            let c = Clip(url: url,
+                         gravity: m.scaling == "fit" ? .resizeAspect : m.scaling == "stretch" ? .resize : .resizeAspectFill,
+                         rate: Float(min(max(m.speed, 0.1), 2)))
+            clips[ObjectIdentifier(c.layer)] = c
+            new = c.layer
         }
 
         CATransaction.begin()
@@ -136,11 +210,23 @@ final class LiveWallpaperSaverView: ScreenSaverView {
     }
 
     private func remove(_ l: CALayer) {
-        if let (p, _) = players.removeValue(forKey: ObjectIdentifier(l)) { p.pause(); p.removeAllItems() }
+        clips.removeValue(forKey: ObjectIdentifier(l))?.stop()
         l.removeFromSuperlayer()
     }
 
+    private func freeze() {
+        stopping = true
+        timer?.invalidate()
+        timer = nil
+        frameTimer?.invalidate()
+        frameTimer = nil
+        clips.values.forEach { $0.pause() }
+    }
+
     private func stopAll() {
+        stopping = true
+        frameTimer?.invalidate()
+        frameTimer = nil
         timer?.invalidate()
         timer = nil
         layer?.sublayers?.forEach { remove($0) }
