@@ -295,6 +295,14 @@ final class WallpaperEngine {
         }
 
         let ws = NSWorkspace.shared.notificationCenter
+        // macOS keeps a desktop picture per Space and only the active one can be set,
+        // so bring each Space up to date as you arrive in it.
+        ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.store.syncSystemWallpaper else { return }
+                SystemWallpaper.reapply()
+            }
+        }
         for (name, paused) in [
             (NSWorkspace.screensDidSleepNotification, true),
             (NSWorkspace.screensDidWakeNotification, false),
@@ -396,12 +404,18 @@ final class WallpaperEngine {
 /// Sets a still image as the real macOS desktop picture, so Mission Control,
 /// the Spaces bar and the moment before the app launches look consistent.
 enum SystemWallpaper {
+    /// The still frame last set, re-applied to each Space as you switch to it.
+    @MainActor private static var lastStill: URL?
+
     @MainActor
     static func setStill(from url: URL, kind: MediaKind) {
         switch kind {
         case .image:
             apply(url)
         case .video:
+            // Use the saved still right away if there is one, then refresh it.
+            let cached = stillURL(for: url)
+            if FileManager.default.fileExists(atPath: cached.path) { apply(cached) }
             Task {
                 guard let still = await stillFrame(for: url) else { return }
                 apply(still)
@@ -409,26 +423,39 @@ enum SystemWallpaper {
         }
     }
 
+    /// Sets the last still on the current Space if it shows something else.
+    @MainActor
+    static func reapply() {
+        guard let still = lastStill, FileManager.default.fileExists(atPath: still.path) else { return }
+        for screen in NSScreen.screens where NSWorkspace.shared.desktopImageURL(for: screen) != still {
+            try? NSWorkspace.shared.setDesktopImageURL(still, for: screen, options: [:])
+        }
+    }
+
     @MainActor
     private static func apply(_ url: URL) {
+        lastStill = url
         for screen in NSScreen.screens {
             try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
         }
     }
 
+    /// macOS caches desktop pictures by path, so each video gets its own file name.
+    private static func stillURL(for video: URL) -> URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("LiveWallpaper", isDirectory: true)
+        return dir.appendingPathComponent(video.deletingPathExtension().lastPathComponent + "-still.png")
+    }
+
     private static func stillFrame(for url: URL) async -> URL? {
+        let out = stillURL(for: url)
+        if FileManager.default.fileExists(atPath: out.path) { return out } // frame 0 never changes
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         gen.appliesPreferredTrackTransform = true
         guard let cg = try? await gen.image(at: .zero).image else { return nil }
         let rep = NSBitmapImageRep(cgImage: cg)
         guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
-
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("LiveWallpaper", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        // macOS caches desktop pictures by path, so each video gets its own file name.
-        let name = url.deletingPathExtension().lastPathComponent + "-still.png"
-        let out = dir.appendingPathComponent(name)
+        try? FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
         do { try png.write(to: out) } catch { return nil }
         return out
     }
