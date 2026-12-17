@@ -84,8 +84,14 @@ final class WidgetManager {
 
     private func makePanel(_ kind: WidgetID) -> WidgetPanel {
         let panel = WidgetPanel(id: kind)
-        let host = NSHostingController(rootView: WidgetRoot(id: kind))
-        host.sizingOptions = [.preferredContentSize] // window follows the widget's size
+        // The window doesn't size itself to the SwiftUI content: with a scaled widget the two
+        // could keep re-measuring each other until AppKit gave up and crashed. The widget
+        // reports the size it needs, and the window is set to it once, top-left pinned.
+        let host = NSHostingController(rootView: WidgetRoot(id: kind, onSize: { [weak self, weak panel] size in
+            guard let self, let panel else { return }
+            self.resize(panel, to: size)
+        }))
+        host.sizingOptions = []
         host.view.wantsLayer = true
         host.view.layer?.backgroundColor = .clear
         panel.contentViewController = host
@@ -100,19 +106,21 @@ final class WidgetManager {
                 self?.store.setPosition(NSPoint(x: panel.frame.minX, y: panel.frame.maxY), for: kind)
             }
         })
-        // When content grows or shrinks, keep the top-left corner where it was.
-        tokens.append(nc.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self, weak panel] _ in
-            MainActor.assumeIsolated {
-                guard let self, let panel, let p = self.store.position(for: kind) else { return }
-                self.place(panel, topLeft: p)
-            }
-        })
         observers[kind] = tokens
         panel.orderFrontRegardless()
         return panel
     }
 
     private var placing = false
+
+    /// Gives the panel a new size, keeping its saved top-left corner (or its current one).
+    private func resize(_ panel: WidgetPanel, to size: CGSize) {
+        guard panel.frame.size != size else { return }
+        let topLeft = store.position(for: panel.id) ?? NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
+        placing = true
+        panel.setFrame(NSRect(x: topLeft.x, y: topLeft.y - size.height, width: size.width, height: size.height), display: true)
+        placing = false
+    }
 
     private func place(_ panel: NSWindow, topLeft: NSPoint) {
         placing = true

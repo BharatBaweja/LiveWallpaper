@@ -24,6 +24,27 @@ final class WallpaperWindow: NSWindow {
         setFrame(screen.frame, display: false)
     }
 
+    /// True while every display shows a fullscreen app's Space, so the desktop and the
+    /// wallpaper can't be seen. macOS has no public way to ask, so this reads the Space type
+    /// through CoreGraphics' undocumented Spaces call; if that call is ever missing it
+    /// answers false and nothing changes.
+    @MainActor static var desktopHidden: Bool {
+        guard let conn = cgsMainConnection, let copySpaces = cgsCopyManagedDisplaySpaces,
+              let displays = copySpaces(conn())?.takeRetainedValue() as? [[String: Any]],
+              !displays.isEmpty else { return false }
+        return displays.allSatisfy { display in
+            ((display["Current Space"] as? [String: Any])?["type"] as? Int) == 4 // 4: a fullscreen app
+        }
+    }
+
+    private typealias ConnectionFn = @convention(c) () -> Int32
+    private typealias SpacesFn = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    private static let coreGraphics = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY)
+    private static let cgsMainConnection: ConnectionFn? =
+        dlsym(coreGraphics, "CGSMainConnectionID").map { unsafeBitCast($0, to: ConnectionFn.self) }
+    private static let cgsCopyManagedDisplaySpaces: SpacesFn? =
+        dlsym(coreGraphics, "CGSCopyManagedDisplaySpaces").map { unsafeBitCast($0, to: SpacesFn.self) }
+
     /// Below the desktop icons normally; just above them (and catching clicks, so hidden
     /// icons can't be opened by accident) when icons are hidden. Widgets sit higher still.
     func setHidesIcons(_ hide: Bool) {

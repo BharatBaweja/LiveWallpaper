@@ -65,10 +65,12 @@ struct WidgetHeader<Trailing: View>: View {
 
 struct WidgetRoot: View {
     let id: WidgetID
+    /// Told the window size the widget needs (the window doesn't size itself to the content).
+    var onSize: (CGSize) -> Void = { _ in }
     @ObservedObject var store: WidgetStore = .shared
 
     var body: some View {
-        ScaledWidget(id: id, store: store, selection: .shared) {
+        ScaledWidget(id: id, store: store, selection: .shared, onSize: onSize) {
             switch id {
             case .builtIn(let kind): BuiltInWidget(kind: kind)
             case .custom(let u): CustomWidgetView(id: u, store: .shared, runner: .shared)
@@ -131,6 +133,7 @@ struct ScaledWidget<Content: View>: View {
     let id: WidgetID
     @ObservedObject var store: WidgetStore
     @ObservedObject var selection: WidgetSelection
+    let onSize: (CGSize) -> Void
     @ViewBuilder var content: Content
     @StateObject private var model = ScaleModel()
 
@@ -139,6 +142,12 @@ struct ScaledWidget<Content: View>: View {
 
     private var scale: Double { store.scale(for: id) }
     private var selected: Bool { selection.selected == id }
+
+    /// The scaled size in whole points (zero until the widget has been measured).
+    private var scaledSize: CGSize {
+        model.natural == .zero ? .zero
+            : CGSize(width: (model.natural.width * scale).rounded(), height: (model.natural.height * scale).rounded())
+    }
 
     var body: some View {
         content
@@ -149,13 +158,20 @@ struct ScaledWidget<Content: View>: View {
                     .onChange(of: g.size) { size in model.measured(size) }
             })
             .scaleEffect(scale, anchor: .topLeading)
-            // Whole points, so the window's size never rounds and makes the content measure again.
-            .frame(width: model.natural == .zero ? nil : (model.natural.width * scale).rounded(),
-                   height: model.natural == .zero ? nil : (model.natural.height * scale).rounded(),
+            .frame(width: scaledSize == .zero ? nil : scaledSize.width,
+                   height: scaledSize == .zero ? nil : scaledSize.height,
                    alignment: .topLeading)
             .simultaneousGesture(TapGesture().onEnded { selection.select(id) })
             .overlay { if selected { box } }
             .padding(Self.margin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .onAppear { report() }
+            .onChange(of: scaledSize) { _ in report() }
+    }
+
+    private func report() {
+        guard scaledSize != .zero else { return }
+        onSize(CGSize(width: scaledSize.width + 2 * Self.margin, height: scaledSize.height + 2 * Self.margin))
     }
 
     private var box: some View {

@@ -33,7 +33,7 @@
 ### Library and playlists
 - Library window with thumbnails. Add files or whole folders, or drag them in.
 - **Playlists:** build them from wallpapers already in the app or straight from files on your Mac. With no playlist chosen, everything in the library plays.
-- **Rotation** every 5 minutes up to daily, in order or shuffled, with Previous / Next buttons.
+- **Rotation** every 5 minutes up to daily, in order or shuffled, with Previous / Next buttons. It waits while a fullscreen app hides the desktop, so Mission Control never shows an out-of-date wallpaper.
 
 ### Saves battery automatically
 Playback pauses on its own:
@@ -45,7 +45,7 @@ Playback pauses on its own:
 - while the screen is asleep or locked
 
 ### Desktop widgets
-Frosted-glass widgets that float above the wallpaper and below your windows. Drag them anywhere, and make any widget bigger or smaller (60–200%) by dragging the grip in its bottom-right corner, from its right-click menu (**Bigger**, **Smaller**, **Actual Size**) or with its **Size** slider in **Library › Widgets**.
+Frosted-glass widgets that float above the wallpaper and below your windows. Drag them anywhere. To resize one (60–200%), click it: a box with a handle on each corner appears. Drag any handle and the widget grows or shrinks while the opposite corner stays put. Click ↺ next to the size to go back to 100%, and click anywhere else (or press Esc) when you're done. Right-click a widget for **Resize** and **Actual Size**.
 
 | Widget | What it shows |
 |---|---|
@@ -63,7 +63,7 @@ You can still place Apple's own widgets (Weather and others) on the desktop with
 Make your own widgets from any command or script, for data only you have: an internal dashboard, build status, open tickets, on-call rota. In **Library › Widgets › Custom Widgets**, click **New Widget…**, give it a name, an icon and a command, pick how often it refreshes and click **Run Test** to preview it.
 
 - **Start from Example** fills in a working widget: a public weather API, a GitHub repository, an internal API with a token from the Keychain, service health checks, a JSON file on your Mac, every JSON field at once, or plain text. The API examples use `jq`, which is built into macOS 15 and later.
-- **Create with AI…** (or **Copy AI Prompt** in the editor) copies a ready-made prompt for ChatGPT, Claude or any assistant. It explains exactly how the widget runs and what to print, and ends with a few questions about your data. Paste it, answer the questions, copy the assistant's whole reply and click **Paste from AI**: the name, icon, command, refresh and width are filled in and tested.
+- **Copy AI Prompt** copies a ready-made prompt for ChatGPT, Claude or any assistant. It explains exactly how the widget runs and what to print, and ends with a few questions about your data. Paste it, answer the questions, then copy the assistant's whole reply and paste it into **Command** (⌘V or the **Paste** button): the name, icon, command, refresh and width are filled in and tested.
 
 - The command runs in `zsh` from your home folder, as you, so it can use your VPN, internal CLIs and Keychain. It's stopped after 30 seconds.
 - Plain text is shown as it is. For a richer widget, print one JSON object; every field is optional:

@@ -1,4 +1,5 @@
 import AppKit
+import os
 import IOKit.ps
 import CoreMediaIO
 
@@ -60,8 +61,19 @@ final class Automation {
         let reason = currentPauseReason()
         coveragePaused = reason?.hasPrefix("desktop") ?? false
         if store.autoPauseReason != reason { store.autoPauseReason = reason }
-        if !store.paused { store.rotateIfDue() }
+        // Not while a fullscreen app hides the desktop: macOS lets the app set the desktop
+        // picture only for the Space you're on, so a change there would leave the desktop's
+        // picture behind, and Mission Control would show the old wallpaper. It rotates as
+        // soon as you're back on a desktop (arriving on a Space re-checks right away).
+        let hidden = WallpaperWindow.desktopHidden
+        if hidden != desktopWasHidden {
+            desktopWasHidden = hidden
+            Self.log.info("fullscreen space active: \(hidden, privacy: .public)")
+        }
+        if !store.paused && !hidden { store.rotateIfDue() }
     }
+    private var desktopWasHidden = false
+    private static let log = Logger(subsystem: "local.livewallpaper.app", category: "automation")
 
     private func currentPauseReason() -> String? {
         // Coverage is measured even when that pause is off, so Settings can show it live.
