@@ -175,20 +175,26 @@ final class ResizeOverlayView: NSView {
         guard let c = dragging, let anchor, base.width > 0, base.height > 0 else { return }
         let natural = base
         // Screen coordinates: the window moves under the pointer while resizing.
-        let mouse = NSEvent.mouseLocation
+        let r = Self.resize(corner: c, anchor: anchor, mouse: NSEvent.mouseLocation, natural: natural)
+        guard r.scale != scale else { return }
+        let store = WidgetStore.shared
+        store.setPosition(r.windowTopLeft, for: id)
+        store.setScale(r.scale, for: id)
+    }
+
+    /// The zoom for a corner dragged to `mouse` while the opposite corner stays at `anchor`
+    /// (screen coordinates), and where the window's top-left goes.
+    static func resize(corner c: Corner, anchor: NSPoint, mouse: NSPoint, natural: CGSize) -> (scale: CGFloat, windowTopLeft: NSPoint) {
         let dx = c.leading ? anchor.x - mouse.x : mouse.x - anchor.x
         let dy = c.top ? mouse.y - anchor.y : anchor.y - mouse.y
         let range = WidgetStore.scaleRange
         let wanted = max(dx / natural.width, dy / natural.height)
         let newScale = (min(max(wanted, range.lowerBound), range.upperBound) * 100).rounded() / 100
-        guard newScale != scale else { return }
         let m = WidgetContainerView.margin
         let w = (natural.width * newScale).rounded(), h = (natural.height * newScale).rounded()
         let minX = c.leading ? anchor.x - w : anchor.x
         let maxY = c.top ? anchor.y + h : anchor.y
-        let store = WidgetStore.shared
-        store.setPosition(NSPoint(x: minX - m, y: maxY + m), for: id) // the window's new top-left
-        store.setScale(newScale, for: id)
+        return (newScale, NSPoint(x: minX - m, y: maxY + m))
     }
 
     override func mouseUp(with event: NSEvent) {

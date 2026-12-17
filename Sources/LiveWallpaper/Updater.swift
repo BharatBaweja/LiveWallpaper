@@ -41,7 +41,7 @@ final class Updater: ObservableObject {
 
     var available: Release? { if case .available(let r) = state { return r } else { return nil } }
 
-    private let defaults = UserDefaults.standard
+    private let defaults = AppDefaults.store
     private var timer: Timer?
     /// The version the user chose to skip; they aren't asked about it again.
     private var skipped: String? {

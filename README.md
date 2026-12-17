@@ -21,7 +21,8 @@
 - **Transitions** between wallpapers: cut, crossfade, fade through black, or crossfade with a slow zoom, from 0.5 to 4 seconds.
 - **Playback speed** from ¼× (calm slow motion) to 1½×, for videos and GIFs.
 - **Multiple displays:** the same wallpaper everywhere, a different one on each display, mirrored (every other display flipped), or one wallpaper spanning all displays.
-- Optionally sets a still frame as the macOS wallpaper, so Mission Control, Spaces and the login screen match.
+- Sets a still frame as the macOS wallpaper, so Mission Control, new desktops and the login screen match (on by default; **Settings › Startup**).
+- Starts at login (on by default; turn it off in **Settings › Startup**).
 
 ### Screensaver
 - A **Live Wallpaper screensaver** is included and installed automatically. Turn it on with **Use as Screen Saver** in the menu bar menu or in **Settings › Screensaver**, or choose it in **System Settings › Screen Saver**.
@@ -206,6 +207,14 @@ LW="/Applications/Live Wallpaper.app/Contents/MacOS/LiveWallpaper"
 "$LW" --check-for-updates
 "$LW" --update                        # install a newer release without asking
 ```
+
+## Tests
+
+```bash
+./test.sh
+```
+
+Runs the Swift Testing suite in `Tests/` (widget output and click targets, AI-reply import, the example widgets, resize maths, the screen-saver settings edit, updates, command-line switches, profile schedules, rotation and playlists, and older saved settings). Tests use a throwaway settings store, so they never touch your real settings.
 
 ## License
 

@@ -61,7 +61,7 @@ struct Profile: Codable, Identifiable, Hashable {
 final class ProfileStore: ObservableObject {
     static let shared = ProfileStore()
 
-    private let defaults = UserDefaults.standard
+    private let defaults = AppDefaults.store
     private let wallpapers = WallpaperStore.shared
     private let widgetStore = WidgetStore.shared
 

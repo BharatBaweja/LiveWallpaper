@@ -73,7 +73,7 @@ struct TodoItem: Codable, Identifiable, Hashable {
 @MainActor
 final class WidgetStore: ObservableObject {
     static let shared = WidgetStore()
-    private let defaults = UserDefaults.standard
+    private let defaults = AppDefaults.store
 
     @Published var enabled: Set<WidgetKind> {
         didSet { defaults.set(enabled.map(\.rawValue), forKey: "widgetsEnabled") }
@@ -241,7 +241,7 @@ final class FocusTimer: ObservableObject {
     enum Phase { case focus, rest }
 
     private let widgets = WidgetStore.shared
-    private let defaults = UserDefaults.standard
+    private let defaults = AppDefaults.store
 
     @Published private(set) var phase: Phase = .focus
     @Published private(set) var endDate: Date?             // non-nil = running

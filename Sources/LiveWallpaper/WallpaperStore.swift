@@ -61,12 +61,18 @@ struct Playlist: Codable, Identifiable, Hashable {
     func contains(_ url: URL) -> Bool { paths.contains(url.path) }
 }
 
+/// Where the app keeps its settings. Tests point this at a throwaway suite before
+/// touching any store, so they never read or change the real settings.
+enum AppDefaults {
+    static var store = UserDefaults.standard
+}
+
 /// The user's wallpaper library and settings, persisted in UserDefaults.
 @MainActor
 final class WallpaperStore: ObservableObject {
     static let shared = WallpaperStore()
 
-    private let defaults = UserDefaults.standard
+    private let defaults = AppDefaults.store
     private enum Key {
         static let items = "libraryItems"
         static let current = "currentWallpaper"
@@ -165,7 +171,7 @@ final class WallpaperStore: ObservableObject {
         lastChanged = defaults.object(forKey: Key.lastChanged) as? Date ?? Date()
         muted = defaults.object(forKey: Key.muted) as? Bool ?? true
         scaling = Scaling(rawValue: defaults.string(forKey: Key.scaling) ?? "") ?? .fill
-        syncSystemWallpaper = defaults.bool(forKey: Key.syncSystem)
+        syncSystemWallpaper = defaults.object(forKey: Key.syncSystem) as? Bool ?? true // on unless turned off
         hideDesktopIcons = defaults.bool(forKey: "hideDesktopIcons")
         rotationMinutes = defaults.integer(forKey: Key.rotationMinutes)
         shuffle = defaults.bool(forKey: Key.shuffle)

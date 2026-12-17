@@ -61,7 +61,7 @@ enum WidgetTemplates {
          "link": "https://example.com/releases/4.2"}
         EOF
         """#),
-        Example(title: "Plain text from commands", name: "Today", symbol: "calendar", interval: 600, command: #"""
+        Example(title: "Plain text from commands", name: "Today", symbol: "calendar", interval: 900, command: #"""
         date '+%A %d %B'
         uptime | sed 's/.*up/up/'
         """#),

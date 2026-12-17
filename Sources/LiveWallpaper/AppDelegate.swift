@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerShortcuts()
         ScreensaverSupport.shared.start(store: store)
         Updater.shared.start()
+        LoginItem.enableByDefault()
         DistributedNotificationCenter.default().addObserver(
             forName: RemoteCommand.notification, object: nil, queue: .main) { [weak self] note in
             guard let cmd = note.object as? String else { return }
@@ -370,6 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func toggleLogin() {
+        AppDefaults.store.set(true, forKey: LoginItem.chosenKey)
         do {
             if SMAppService.mainApp.status == .enabled {
                 try SMAppService.mainApp.unregister()
@@ -399,5 +401,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             string: "Live video wallpapers, widgets and a screensaver for macOS.\ngithub.com/BharatBaweja/LiveWallpaper",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+}
+
+/// Launch at Login is on unless you turn it off.
+@MainActor
+enum LoginItem {
+    static let chosenKey = "launchAtLoginChosen"
+
+    /// The first time the installed app runs, adds it to the login items.
+    static func enableByDefault() {
+        let d = AppDefaults.store
+        guard !d.bool(forKey: chosenKey),
+              Bundle.main.bundlePath.hasPrefix("/Applications/") else { return } // not a copy run from elsewhere
+        d.set(true, forKey: chosenKey)
+        if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+    }
+
+    static func set(_ on: Bool) {
+        AppDefaults.store.set(true, forKey: chosenKey)
+        if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
     }
 }

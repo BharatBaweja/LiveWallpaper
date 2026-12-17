@@ -100,7 +100,7 @@ struct SettingsView: View {
                 Toggle("Launch at Login", isOn: Binding(
                     get: { SMAppService.mainApp.status == .enabled },
                     set: { on in
-                        if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+                        LoginItem.set(on)
                         store.objectWillChange.send() // re-read the status
                     }))
                 Toggle("Also set still frame as macOS wallpaper", isOn: $store.syncSystemWallpaper)
