@@ -37,6 +37,22 @@ final class WallpaperWindow: NSWindow {
         }
     }
 
+    /// True while `screen` shows a fullscreen app's Space. A desktop picture set then goes to
+    /// that Space only, while the desktop and new Spaces keep the old one.
+    @MainActor static func showsFullscreen(_ screen: NSScreen) -> Bool {
+        guard let conn = cgsMainConnection, let copySpaces = cgsCopyManagedDisplaySpaces,
+              let displays = copySpaces(conn())?.takeRetainedValue() as? [[String: Any]] else { return false }
+        var uuid: String?
+        if let n = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+           let u = CGDisplayCreateUUIDFromDisplayID(n.uint32Value)?.takeRetainedValue() {
+            uuid = CFUUIDCreateString(nil, u) as String
+        }
+        // One entry for every display ("Main") when displays don't have separate Spaces.
+        let display = displays.first { ($0["Display Identifier"] as? String)?.caseInsensitiveCompare(uuid ?? "") == .orderedSame }
+            ?? (displays.count == 1 ? displays.first : nil)
+        return ((display?["Current Space"] as? [String: Any])?["type"] as? Int) == 4
+    }
+
     private typealias ConnectionFn = @convention(c) () -> Int32
     private typealias SpacesFn = @convention(c) (Int32) -> Unmanaged<CFArray>?
     private static let coreGraphics = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY)
@@ -479,7 +495,8 @@ enum SystemWallpaper {
     @MainActor
     static func reapply() {
         guard let still = lastStill, FileManager.default.fileExists(atPath: still.path) else { return }
-        for screen in NSScreen.screens where NSWorkspace.shared.desktopImageURL(for: screen) != still {
+        for screen in NSScreen.screens where !WallpaperWindow.showsFullscreen(screen)
+                && NSWorkspace.shared.desktopImageURL(for: screen) != still {
             try? NSWorkspace.shared.setDesktopImageURL(still, for: screen, options: [:])
         }
     }
@@ -487,7 +504,8 @@ enum SystemWallpaper {
     @MainActor
     private static func apply(_ url: URL) {
         lastStill = url
-        for screen in NSScreen.screens {
+        // A display showing a fullscreen app gets it when you return to its desktop.
+        for screen in NSScreen.screens where !WallpaperWindow.showsFullscreen(screen) {
             try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
         }
     }
