@@ -28,6 +28,12 @@ final class ScreensaverSupport: ObservableObject {
     /// Installs or updates the screensaver, then keeps its playlist in step with the app.
     func start(store: WallpaperStore) {
         installIfNeeded()
+        refreshSelected()
+        // Notice a change made in System Settings.
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: Timer.publish(every: 30, on: .main, in: .common).autoconnect().map { _ in Notification(name: .init("tick")) })
+            .sink { [weak self] _ in self?.refreshSelected() }
+            .store(in: &cancellables)
         sync(store)
         store.objectWillChange
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
@@ -47,6 +53,106 @@ final class ScreensaverSupport: ObservableObject {
             try? fm.copyItem(at: bundled, to: Self.installURL)
         }
         installed = fm.fileExists(atPath: Self.installURL.path)
+    }
+
+    /// Whether macOS's screen saver is set to Live Wallpaper.
+    @Published private(set) var isSelected = false
+
+    private static let wallpaperIndex = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store/Index.plist")
+    private static let saverProvider = "com.apple.wallpaper.choice.screen-saver"
+    private static var saverRef: String { // how System Settings records the module
+        var s = installURL.absoluteString
+        if s.hasSuffix("/") { s.removeLast() }
+        return s
+    }
+
+    func refreshSelected() {
+        let now = Self.readSelected()
+        if isSelected != now { isSelected = now }
+    }
+
+    private static func readSelected() -> Bool {
+        if let data = try? Data(contentsOf: wallpaperIndex),
+           let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            // macOS 14 and later: System Settings stores the choice with the wallpapers.
+            let idle = (root["SystemDefault"] as? [String: Any])?["Idle"] as? [String: Any]
+            let choice = ((idle?["Content"] as? [String: Any])?["Choices"] as? [[String: Any]])?.first
+            guard choice?["Provider"] as? String == saverProvider,
+                  let cfg = choice?["Configuration"] as? Data else { return false }
+            return String(decoding: cfg, as: UTF8.self).contains("Live%20Wallpaper.saver")
+        }
+        // macOS 13.
+        let dict = CFPreferencesCopyValue("moduleDict" as CFString, "com.apple.screensaver" as CFString,
+                                          kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) as? [String: Any]
+        return (dict?["path"] as? String)?.hasSuffix("Live Wallpaper.saver") == true
+    }
+
+    /// Makes Live Wallpaper the screen saver on every display and Space, as choosing it in
+    /// System Settings would. Returns false if it couldn't, so the caller can open Settings.
+    @discardableResult
+    func useAsScreenSaver() -> Bool {
+        installIfNeeded()
+        guard installed else { return false }
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: Self.wallpaperIndex.path) {
+            // macOS 13 reads the screen saver from preferences.
+            let dict: [String: Any] = ["moduleName": "Live Wallpaper", "path": Self.installURL.path, "type": 0]
+            CFPreferencesSetValue("moduleDict" as CFString, dict as CFDictionary, "com.apple.screensaver" as CFString,
+                                  kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+            CFPreferencesSynchronize("com.apple.screensaver" as CFString, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+            refreshSelected()
+            return isSelected
+        }
+        for attempt in 0..<2 {
+            guard let data = try? Data(contentsOf: Self.wallpaperIndex),
+                  var root = try? PropertyListSerialization.propertyList(from: data, options: .mutableContainersAndLeaves, format: nil) as? [String: Any],
+                  let cfg = try? PropertyListSerialization.data(fromPropertyList: ["module": ["relative": Self.saverRef]], format: .binary, options: 0)
+            else { return false }
+            // Keep a copy of the original once, in case anything ever needs undoing.
+            let backup = Self.wallpaperIndex.appendingPathExtension("livewallpaper-backup")
+            if !fm.fileExists(atPath: backup.path) { try? data.write(to: backup) }
+
+            let sampleOptions = ((root["SystemDefault"] as? [String: Any])?["Idle"] as? [String: Any])?["EncodedOptionValues"]
+            func withSaver(_ node: Any?) -> Any? {
+                guard var n = node as? [String: Any] else { return node }
+                var idle = n["Idle"] as? [String: Any] ?? [:]
+                idle["Content"] = ["Choices": [["Provider": Self.saverProvider, "Files": [String](), "Configuration": cfg]],
+                                   "Shuffle": "$null"] as [String: Any]
+                idle["LastSet"] = Date()
+                if idle["LastUse"] == nil { idle["LastUse"] = Date() }
+                if idle["EncodedOptionValues"] == nil, let o = sampleOptions { idle["EncodedOptionValues"] = o }
+                n["Idle"] = idle
+                return n
+            }
+            func eachValue(_ dict: Any?, _ f: (Any?) -> Any?) -> Any? {
+                guard var d = dict as? [String: Any] else { return dict }
+                for k in d.keys { d[k] = f(d[k]) }
+                return d
+            }
+            root["SystemDefault"] = withSaver(root["SystemDefault"])
+            if root["AllSpacesAndDisplays"] is [String: Any] { root["AllSpacesAndDisplays"] = withSaver(root["AllSpacesAndDisplays"]) }
+            root["Displays"] = eachValue(root["Displays"], withSaver)
+            root["Spaces"] = eachValue(root["Spaces"]) { space in
+                guard var sp = space as? [String: Any] else { return space }
+                sp["Default"] = withSaver(sp["Default"])
+                sp["Displays"] = eachValue(sp["Displays"], withSaver)
+                return sp
+            }
+            guard let out = try? PropertyListSerialization.data(fromPropertyList: root, format: .binary, options: 0),
+                  (try? out.write(to: Self.wallpaperIndex, options: .atomic)) != nil else { return false }
+            // The wallpaper agent reads the file when it starts; launchd restarts it right away.
+            let kill = Process()
+            kill.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+            kill.arguments = ["WallpaperAgent"]
+            try? kill.run()
+            kill.waitUntilExit()
+            Thread.sleep(forTimeInterval: 0.8)
+            refreshSelected()
+            if isSelected { return true }
+            _ = attempt // the agent may have saved over it just before it quit: try once more
+        }
+        return false
     }
 
     func openScreenSaverSettings() {

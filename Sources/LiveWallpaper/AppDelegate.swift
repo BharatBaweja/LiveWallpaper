@@ -254,8 +254,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item("Install Update \(r.version)…", #selector(installUpdate)))
         }
         menu.addItem(item("Check for Updates…", #selector(checkForUpdates)))
+        if !ScreensaverSupport.shared.isSelected {
+            menu.addItem(item("Use as Screen Saver", #selector(useAsScreenSaver)))
+        }
         menu.addItem(item("Settings…", #selector(showSettings), key: ","))
         menu.addItem(.separator())
+        menu.addItem(item("About Live Wallpaper \(Updater.currentVersion)", #selector(showAbout)))
         menu.addItem(item("Quit Live Wallpaper", #selector(quit), key: "q"))
     }
 
@@ -382,4 +386,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func quit() { NSApp.terminate(nil) }
+
+    @objc func useAsScreenSaver() {
+        if !ScreensaverSupport.shared.useAsScreenSaver() {
+            ScreensaverSupport.shared.openScreenSaverSettings()
+        }
+    }
+
+    @objc func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        let credits = NSAttributedString(
+            string: "Live video wallpapers, widgets and a screensaver for macOS.\ngithub.com/BharatBaweja/LiveWallpaper",
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
 }

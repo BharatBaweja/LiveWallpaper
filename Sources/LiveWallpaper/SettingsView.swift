@@ -72,8 +72,20 @@ struct SettingsView: View {
             }
 
             Section("Screensaver") {
-                LabeledContent(saver.installed ? "Live Wallpaper screensaver installed" : "Screensaver not installed") {
-                    Button("Open Screen Saver Settings…") { saver.openScreenSaverSettings() }
+                if saver.isSelected {
+                    LabeledContent {
+                        Button("Screen Saver Settings…") { saver.openScreenSaverSettings() }
+                    } label: {
+                        Label("Live Wallpaper is your screen saver", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
+                } else {
+                    LabeledContent(saver.installed ? "Live Wallpaper screensaver installed" : "Screensaver not installed") {
+                        Button("Use as Screen Saver") {
+                            if !saver.useAsScreenSaver() { saver.openScreenSaverSettings() }
+                        }
+                        .disabled(!saver.installed)
+                    }
                 }
                 Text(screensaverNote).font(.caption).foregroundStyle(.secondary)
             }
@@ -149,7 +161,7 @@ struct SettingsView: View {
 
     private var screensaverNote: String {
         let source = store.activePlaylist.map { "“\($0.name)”" } ?? "all your wallpapers"
-        var text = "Choose “Live Wallpaper” in System Settings › Screen Saver. It plays \(source) (\(saver.sharedCount)), changing every minute with your transition and speed."
+        var text = (saver.isSelected ? "It" : "Click Use as Screen Saver, or choose “Live Wallpaper” in System Settings › Screen Saver. It") + " plays \(source) (\(saver.sharedCount)), changing every minute with your transition and speed."
         if saver.skipped > 0 {
             text += " \(saver.skipped) on another drive can’t be shared with the screensaver."
         }

@@ -24,10 +24,10 @@
 - Optionally sets a still frame as the macOS wallpaper, so Mission Control, Spaces and the login screen match.
 
 ### Screensaver
-- A **Live Wallpaper screensaver** is included and installed automatically. Choose it in **System Settings › Screen Saver**.
+- A **Live Wallpaper screensaver** is included and installed automatically. Turn it on with **Use as Screen Saver** in the menu bar menu or in **Settings › Screensaver**, or choose it in **System Settings › Screen Saver**.
 - It plays your current playlist (or all wallpapers) as moving video, changing every minute with your transition and speed.
 - macOS runs screensavers in a locked-down helper that can't read Downloads, Desktop or Documents, so the app shares the playlist through `~/Library/Application Support/LiveWallpaper/Screensaver/` using hard links, which take no extra disk space. Wallpapers on another drive can't be shared this way.
-- macOS saves the screensaver choice per Space. Pick Live Wallpaper while you're on your normal desktop, not inside a full-screen app.
+- macOS saves the screensaver choice per display and per Space. **Use as Screen Saver** sets it on all of them at once (it updates macOS's wallpaper settings file and restarts the wallpaper agent, keeping a copy of the original as `Index.plist.livewallpaper-backup`).
 - The lock screen itself always shows the still desktop picture; macOS only lets its own Aerials move there. The screensaver starts on top of it after the idle time you set, or straight away from a Hot Corner.
 
 ### Library and playlists
@@ -120,7 +120,7 @@ Save a whole desktop setup and switch with one click. A profile covers the playl
 Live Wallpaper lives in the menu bar and has no Dock icon. Open the app again from Launchpad, Spotlight or Finder at any time to bring back the Library window.
 
 ### Updates
-From version 1.3 the app updates itself. Once a day it asks GitHub whether a newer release exists; if so, it offers **Install and Relaunch**. It downloads the release zip, checks its SHA-256 checksum, the app's identity, version and code signature, moves the old version to the Trash and restarts. Use **Check for Updates…** in the menu bar to check now, or turn automatic checks off in **Settings › Updates**. Versions before 1.3 need this one last manual install.
+From version 1.3 the app updates itself. Once a day it asks GitHub whether a newer release exists; if so, it offers **Install and Relaunch**. It downloads the release zip, checks its SHA-256 checksum, the app's identity, version and code signature, moves the old version to the Trash and restarts. Use **Check for Updates…** in the menu bar to check now, or turn automatic checks off in **Settings › Updates**. Versions before 1.3 need this one last manual install. Your version is shown in the menu bar menu (**About Live Wallpaper 1.x**) and in **Settings › Updates**.
 
 Because the app is signed ad hoc rather than with a developer certificate, macOS treats each update as a new app and asks once again for permissions you granted before (for example to control Spotify or Music).
 
