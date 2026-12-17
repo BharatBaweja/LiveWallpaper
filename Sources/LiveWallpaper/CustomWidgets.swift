@@ -250,6 +250,7 @@ private final class Buffer: @unchecked Sendable {
 // MARK: - Desktop widget
 
 struct CustomWidgetView: View {
+    @Environment(\.widgetScale) private var s
     let id: UUID
     @ObservedObject var store: WidgetStore
     @ObservedObject var runner: CustomWidgetRunner
@@ -257,17 +258,17 @@ struct CustomWidgetView: View {
     var body: some View {
         if let w = store.custom(id) {
             WidgetCard(width: w.size.width) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 10 * s) {
                     let result = runner.results[id]
                     WidgetHeader(symbol: w.symbol, title: result?.output.title ?? w.name) {
-                        if let s = result?.output.status {
-                            Circle().fill(WidgetOutput.color(s)).frame(width: 8, height: 8)
+                        if let status = result?.output.status {
+                            Circle().fill(WidgetOutput.color(status)).frame(width: 8 * s, height: 8 * s)
                         }
                     }
                     if let result {
                         CustomWidgetContent(result: result)
                     } else {
-                        Text("Running…").font(.callout).foregroundStyle(.secondary)
+                        Text("Running…").font(.w(.callout, s)).foregroundStyle(.secondary)
                     }
                     footer(result)
                 }
@@ -276,10 +277,10 @@ struct CustomWidgetView: View {
     }
 
     private func footer(_ result: RunResult?) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 6 * s) {
             if let result {
                 Text("Updated \(result.date, style: .relative) ago")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.w(.caption2, s)).foregroundStyle(.tertiary)
             }
             Spacer()
             if let link = result?.output.link {
@@ -294,65 +295,65 @@ struct CustomWidgetView: View {
             }
         }
         .buttonStyle(.borderless)
-        .font(.caption)
+        .font(.w(.caption, s))
         .foregroundStyle(.secondary)
     }
 }
 
 /// The body of a custom widget: a big value, a list, plain text and any error.
 struct CustomWidgetContent: View {
+    @Environment(\.widgetScale) private var s
     let result: RunResult
 
     var body: some View {
         let o = result.output
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8 * s) {
             if let value = o.value {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
                     Text(value)
-                        .font(.system(size: 44, weight: .thin, design: .rounded))
+                        .font(.system(size: 44 * s, weight: .thin, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.5)
                         .foregroundStyle(o.status == nil ? Color.primary : WidgetOutput.color(o.status))
-                    if let unit = o.unit { Text(unit).font(.title3).foregroundStyle(.secondary) }
+                    if let unit = o.unit { Text(unit).font(.w(.title3, s)).foregroundStyle(.secondary) }
                 }
             }
             if let subtitle = o.subtitle {
-                Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(subtitle).font(.w(.callout, s)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let progress = o.progress {
-                ProgressView(value: min(max(progress, 0), 1))
-                    .tint(o.status == nil ? .accentColor : WidgetOutput.color(o.status))
+                WidgetBar(value: progress, tint: o.status == nil ? .accentColor : WidgetOutput.color(o.status))
             }
             if !o.items.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 6 * s) {
                     ForEach(o.items) { item in
-                        HStack(spacing: 8) {
-                            if let s = item.status {
-                                Circle().fill(WidgetOutput.color(s)).frame(width: 7, height: 7)
+                        HStack(spacing: 8 * s) {
+                            if let status = item.status {
+                                Circle().fill(WidgetOutput.color(status)).frame(width: 7 * s, height: 7 * s)
                             }
                             Text(item.label).lineLimit(1)
-                            Spacer(minLength: 8)
+                            Spacer(minLength: 8 * s)
                             if let v = item.value {
                                 Text(v).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
                             }
                         }
-                        .font(.callout)
+                        .font(.w(.callout, s))
                     }
                 }
             }
             if let text = o.text, !text.isEmpty {
                 Text(text)
-                    .font(.system(.callout, design: .monospaced))
+                    .font(.w(.callout, s, design: .monospaced))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if let error = result.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .font(.w(.caption, s))
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             } else if o == WidgetOutput() || (o.text?.isEmpty == true && o.value == nil && o.items.isEmpty) {
-                Text("The command printed nothing.").font(.callout).foregroundStyle(.secondary)
+                Text("The command printed nothing.").font(.w(.callout, s)).foregroundStyle(.secondary)
             }
         }
     }

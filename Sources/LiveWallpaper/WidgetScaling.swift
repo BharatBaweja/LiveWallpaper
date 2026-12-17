@@ -2,10 +2,9 @@ import AppKit
 import SwiftUI
 import Combine
 
-/// A widget window's content: the SwiftUI widget laid out at its natural size inside a view
-/// whose bounds AppKit scales. AppKit redraws text and shapes at the scaled size, so they
-/// stay sharp (SwiftUI's scaleEffect magnifies a picture of them instead). On top sits the
-/// resize box, which is not scaled, so its handles stay the same size at any zoom.
+/// A widget window's content: the SwiftUI widget (which lays itself out at its zoom, see
+/// `widgetScale`) with clear space around it, and the resize box on top. Scaling the drawing
+/// instead, with scaleEffect or AppKit, only magnifies SwiftUI's text and makes it blurry.
 @MainActor
 final class WidgetContainerView: NSView {
     /// Clear space around the widget, so the box's handles fit inside the window.
@@ -13,9 +12,9 @@ final class WidgetContainerView: NSView {
 
     let id: WidgetID
     let host: NSHostingView<WidgetRoot>
-    private let scaler = NSView()
     private let overlay: ResizeOverlayView
-    private(set) var natural: CGSize = .zero
+    /// The widget's size as drawn (already at its zoom).
+    private(set) var size: CGSize = .zero
 
     init(id: WidgetID, onNaturalSize: @escaping (CGSize) -> Void) {
         self.id = id
@@ -25,27 +24,21 @@ final class WidgetContainerView: NSView {
         wantsLayer = true
         layer?.backgroundColor = .clear
         host.sizingOptions = [] // the window never follows SwiftUI's size by itself
-        scaler.wantsLayer = true
-        scaler.addSubview(host)
-        addSubview(scaler)
+        addSubview(host)
         addSubview(overlay)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// The window size for a natural size at a scale.
-    static func windowSize(natural n: CGSize, scale: Double) -> CGSize {
-        CGSize(width: (n.width * scale).rounded() + 2 * margin, height: (n.height * scale).rounded() + 2 * margin)
+    /// The window size for a widget of this size.
+    static func windowSize(for size: CGSize) -> CGSize {
+        CGSize(width: size.width + 2 * margin, height: size.height + 2 * margin)
     }
 
-    /// Places the widget for its natural size and scale (call once the window has the size
-    /// `windowSize` returns).
-    func arrange(natural n: CGSize, scale: Double) {
-        natural = n
-        let m = Self.margin
-        scaler.frame = NSRect(x: m, y: m, width: (n.width * scale).rounded(), height: (n.height * scale).rounded())
-        scaler.bounds = NSRect(origin: .zero, size: n)
-        host.frame = NSRect(origin: .zero, size: n)
+    /// Places the widget (call once the window has the size `windowSize` returns).
+    func arrange(size: CGSize) {
+        self.size = size
+        host.frame = NSRect(x: Self.margin, y: Self.margin, width: size.width, height: size.height)
         overlay.frame = bounds
         overlay.needsDisplay = true
     }
@@ -61,6 +54,8 @@ final class ResizeOverlayView: NSView {
     private var dragging: Corner?
     /// The corner that stays put while dragging, in screen coordinates.
     private var anchor: NSPoint?
+    /// The widget's size at 100%, worked out when the drag starts.
+    private var base: CGSize = .zero
 
     init(id: WidgetID) {
         self.id = id
@@ -166,8 +161,10 @@ final class ResizeOverlayView: NSView {
         let p = convert(event.locationInWindow, from: nil)
         if let c = corner(at: p), let window {
             let r = window.frame.insetBy(dx: WidgetContainerView.margin, dy: WidgetContainerView.margin) // the widget, y up
+            guard let size = (superview as? WidgetContainerView)?.size, size.width > 0, size.height > 0 else { return }
             dragging = c
             anchor = NSPoint(x: c.leading ? r.maxX : r.minX, y: c.top ? r.minY : r.maxY)
+            base = CGSize(width: size.width / scale, height: size.height / scale)
             c.cursor.set()
         } else if labelRect.contains(p) {
             WidgetStore.shared.setScale(1, for: id) // the top-left corner stays put
@@ -175,9 +172,8 @@ final class ResizeOverlayView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let c = dragging, let anchor,
-              let natural = (superview as? WidgetContainerView)?.natural,
-              natural.width > 0, natural.height > 0 else { return }
+        guard let c = dragging, let anchor, base.width > 0, base.height > 0 else { return }
+        let natural = base
         // Screen coordinates: the window moves under the pointer while resizing.
         let mouse = NSEvent.mouseLocation
         let dx = c.leading ? anchor.x - mouse.x : mouse.x - anchor.x

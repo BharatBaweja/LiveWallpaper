@@ -137,8 +137,7 @@ final class WidgetManager {
     private func applyLayout(_ panel: WidgetPanel) {
         guard let container = panel.contentView as? WidgetContainerView,
               let n = naturalSizes[panel.id], n.width > 0, n.height > 0 else { return }
-        let scale = store.scale(for: panel.id)
-        let size = WidgetContainerView.windowSize(natural: n, scale: scale)
+        let size = WidgetContainerView.windowSize(for: n)
         let topLeft = store.position(for: panel.id) ?? NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
         let frame = NSRect(x: topLeft.x, y: topLeft.y - size.height, width: size.width, height: size.height)
         if panel.frame != frame {
@@ -146,7 +145,7 @@ final class WidgetManager {
             panel.setFrame(frame, display: false)
             placing = false
         }
-        container.arrange(natural: n, scale: scale)
+        container.arrange(size: n)
     }
 
     private func place(_ panel: NSWindow, topLeft: NSPoint) {

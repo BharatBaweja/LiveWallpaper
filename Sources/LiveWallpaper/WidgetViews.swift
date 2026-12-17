@@ -4,17 +4,21 @@ import SwiftUI
 
 /// Frosted glass that blurs the live wallpaper behind the widget.
 struct GlassBackground: NSViewRepresentable {
+    var cornerRadius: CGFloat = 20
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
         v.material = .hudWindow
         v.blendingMode = .behindWindow
         v.state = .active
         v.wantsLayer = true
-        v.layer?.cornerRadius = 20
+        v.layer?.cornerRadius = cornerRadius
         v.layer?.masksToBounds = true
         return v
     }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.layer?.cornerRadius = cornerRadius
+    }
 }
 
 /// Dragging this area moves the widget's window.
@@ -31,31 +35,34 @@ struct WindowDragArea: NSViewRepresentable {
 }
 
 struct WidgetCard<Content: View>: View {
+    @Environment(\.widgetScale) private var s
     let width: CGFloat
     @ViewBuilder var content: Content
 
     var body: some View {
         content
-            .padding(16)
-            .frame(width: width, alignment: .leading)
-            .background(GlassBackground())
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.12), lineWidth: 1))
+            .padding(16 * s)
+            .frame(width: width * s, alignment: .leading)
+            .background(GlassBackground(cornerRadius: 20 * s))
+            .font(.w(.body, s)) // the default size for text and symbols inside
+            .overlay(RoundedRectangle(cornerRadius: 20 * s).stroke(Color.white.opacity(0.12), lineWidth: 1 * s))
             .environment(\.colorScheme, .dark)
     }
 }
 
 /// Header row used by interactive widgets; it doubles as the drag handle.
 struct WidgetHeader<Trailing: View>: View {
+    @Environment(\.widgetScale) private var s
     let symbol: String
     let title: String
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 6 * s) {
             Image(systemName: symbol).foregroundStyle(.secondary)
-            Text(title).font(.headline)
+            Text(title).font(.w(.headline, s))
             Spacer()
-            trailing.font(.caption).foregroundStyle(.secondary)
+            trailing.font(.w(.caption, s)).foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
         .overlay(WindowDragArea()) // the header has no controls, so it is the drag handle
@@ -63,8 +70,8 @@ struct WidgetHeader<Trailing: View>: View {
     }
 }
 
-/// A widget at its natural size. The window scales it (see WidgetContainerView) and is
-/// told the natural size whenever it changes.
+/// A widget, drawn at its zoom (fonts, spacing and sizes are multiplied, so text stays
+/// sharp). The window is told the widget's size whenever it changes.
 struct WidgetRoot: View {
     let id: WidgetID
     var onNaturalSize: (CGSize) -> Void = { _ in }
@@ -77,6 +84,7 @@ struct WidgetRoot: View {
             case .custom(let u): CustomWidgetView(id: u, store: .shared, runner: .shared)
             }
         }
+        .environment(\.widgetScale, store.scale(for: id))
         .fixedSize()
         .background(GeometryReader { g in
             Color.clear
@@ -154,22 +162,23 @@ private struct BuiltInWidget: View {
 // MARK: - Clock
 
 struct ClockWidget: View {
+    @Environment(\.widgetScale) private var s
     @ObservedObject var store: WidgetStore
 
     var body: some View {
         WidgetCard(width: 300) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4 * s) {
                     Text(context.date, format: timeStyle(seconds: store.clockShowSeconds))
-                        .font(.system(size: 58, weight: .thin, design: .rounded))
+                        .font(.system(size: 58 * s, weight: .thin, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
-                        .font(.title3)
+                        .font(.w(.title3, s))
                         .foregroundStyle(.secondary)
                     if let tz = TimeZone(identifier: store.secondTimeZone), !store.secondTimeZone.isEmpty {
-                        Divider().padding(.vertical, 4)
+                        Divider().padding(.vertical, 4 * s)
                         HStack {
                             Image(systemName: "globe").foregroundStyle(.secondary)
                             Text(Self.cityName(tz))
@@ -177,7 +186,7 @@ struct ClockWidget: View {
                             Text(context.date, format: zoned(.dateTime.weekday(.abbreviated).hour().minute(), tz))
                                 .monospacedDigit()
                         }
-                        .font(.callout)
+                        .font(.w(.callout, s))
                     }
                 }
             }
@@ -204,11 +213,12 @@ struct ClockWidget: View {
 // MARK: - To-do
 
 struct TodoWidget: View {
+    @Environment(\.widgetScale) private var s
     @ObservedObject var store: WidgetStore
 
     var body: some View {
         WidgetCard(width: 290) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10 * s) {
                 WidgetHeader(symbol: "checklist", title: "To-Do") {
                     let left = store.todos.filter { !$0.done }.count
                     Text(store.todos.isEmpty ? "" : "\(left) left")
@@ -216,17 +226,17 @@ struct TodoWidget: View {
 
                 TextField("Add a task and press Return", text: $store.newTodo)
                     .textFieldStyle(.plain)
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+                    .padding(.horizontal, 8 * s).padding(.vertical, 6 * s)
+                    .background(RoundedRectangle(cornerRadius: 8 * s).fill(Color.white.opacity(0.08)))
                     .onSubmit { store.addTodo() }
 
                 if store.todos.isEmpty {
-                    Text("All clear").foregroundStyle(.secondary).font(.callout)
+                    Text("All clear").foregroundStyle(.secondary).font(.w(.callout, s))
                 } else {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 6 * s) {
                             ForEach(store.todos) { item in
-                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8 * s) {
                                     Button { store.toggleTodo(item.id) } label: {
                                         Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
                                             .foregroundStyle(item.done ? Color.accentColor : .secondary)
@@ -236,9 +246,9 @@ struct TodoWidget: View {
                                         .strikethrough(item.done)
                                         .foregroundStyle(item.done ? .secondary : .primary)
                                         .fixedSize(horizontal: false, vertical: true)
-                                    Spacer(minLength: 4)
+                                    Spacer(minLength: 4 * s)
                                     Button { store.deleteTodo(item.id) } label: {
-                                        Image(systemName: "xmark").font(.caption2)
+                                        Image(systemName: "xmark").font(.w(.caption2, s))
                                     }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(.tertiary)
@@ -247,12 +257,12 @@ struct TodoWidget: View {
                             }
                         }
                     }
-                    .frame(maxHeight: 280)
+                    .frame(maxHeight: 280 * s)
                     .fixedSize(horizontal: false, vertical: true)
 
                     if store.todos.contains(where: \.done) {
                         Button("Clear completed") { store.clearDoneTodos() }
-                            .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                            .buttonStyle(.plain).font(.w(.caption, s)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -263,40 +273,41 @@ struct TodoWidget: View {
 // MARK: - Focus timer
 
 struct FocusWidget: View {
+    @Environment(\.widgetScale) private var s
     @ObservedObject var timer: FocusTimer
     @ObservedObject var store: WidgetStore
 
     var body: some View {
         WidgetCard(width: 240) {
-            VStack(spacing: 12) {
+            VStack(spacing: 12 * s) {
                 WidgetHeader(symbol: timer.phase == .focus ? "brain.head.profile" : "cup.and.saucer.fill",
                              title: timer.phase == .focus ? "Focus" : "Break") {
                     Text("\(timer.sessionsToday) today")
                 }
 
                 ZStack {
-                    Circle().stroke(Color.white.opacity(0.12), lineWidth: 8)
+                    Circle().stroke(Color.white.opacity(0.12), lineWidth: 8 * s)
                     Circle()
                         .trim(from: 0, to: timer.progress)
-                        .stroke(tint, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                        .stroke(tint, style: StrokeStyle(lineWidth: 8 * s, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 0.5), value: timer.progress)
-                    VStack(spacing: 2) {
+                    VStack(spacing: 2 * s) {
                         Text(Self.format(timer.remaining))
-                            .font(.system(size: 38, weight: .light, design: .rounded))
+                            .font(.system(size: 38 * s, weight: .light, design: .rounded))
                             .monospacedDigit()
                         Text(timer.running ? "running" : (timer.pausedRemaining != nil ? "paused" : "ready"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.w(.caption, s)).foregroundStyle(.secondary)
                     }
                 }
-                .frame(width: 150, height: 150)
+                .frame(width: 150 * s, height: 150 * s)
 
-                HStack(spacing: 22) {
+                HStack(spacing: 22 * s) {
                     Button { timer.reset() } label: { Image(systemName: "arrow.counterclockwise") }
                         .help("Reset")
                     Button { timer.toggle() } label: {
                         Image(systemName: timer.running ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 38))
+                            .font(.system(size: 38 * s))
                             .foregroundStyle(tint)
                     }
                     .help(timer.running ? "Pause" : "Start")
@@ -304,7 +315,7 @@ struct FocusWidget: View {
                         .help(timer.phase == .focus ? "Skip to break" : "Skip to focus")
                 }
                 .buttonStyle(.plain)
-                .font(.title3)
+                .font(.w(.title3, s))
             }
             .frame(maxWidth: .infinity)
         }
@@ -321,11 +332,12 @@ struct FocusWidget: View {
 // MARK: - System stats
 
 struct StatsWidget: View {
+    @Environment(\.widgetScale) private var s
     @ObservedObject var stats: SystemStats
 
     var body: some View {
         WidgetCard(width: 260) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12 * s) {
                 WidgetHeader(symbol: "gauge.with.dots.needle.33percent", title: "System") { EmptyView() }
                 row("CPU", symbol: "cpu", value: stats.cpu, detail: "\(Int(stats.cpu * 100))%")
                 row("Memory", symbol: "memorychip",
@@ -347,16 +359,15 @@ struct StatsWidget: View {
     }
 
     private func row(_ label: String, symbol: String, value: Double, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4 * s) {
             HStack {
-                Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
+                Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18 * s)
                 Text(label)
                 Spacer()
-                Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text(detail).font(.w(.caption, s)).foregroundStyle(.secondary).monospacedDigit()
             }
-            .font(.callout)
-            ProgressView(value: min(max(value, 0), 1))
-                .tint(value > 0.85 ? .red : value > 0.6 ? .orange : .accentColor)
+            .font(.w(.callout, s))
+            WidgetBar(value: value, tint: value > 0.85 ? .red : value > 0.6 ? .orange : .accentColor)
         }
     }
 
@@ -368,57 +379,58 @@ struct StatsWidget: View {
 // MARK: - Now playing
 
 struct NowPlayingWidget: View {
+    @Environment(\.widgetScale) private var s
     @ObservedObject var player: NowPlaying
 
     var body: some View {
         WidgetCard(width: 300) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10 * s) {
                 WidgetHeader(symbol: "music.note", title: "Now Playing") {
                     Text(player.track?.app ?? "")
                 }
                 if let t = player.track {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 12 * s) {
                         Image(nsImage: Self.icon(t.bundleID))
-                            .resizable().frame(width: 52, height: 52)
+                            .resizable().frame(width: 52 * s, height: 52 * s)
                             .onTapGesture { player.openPlayer() }
                             .help("Open \(t.app)")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.title).font(.headline).lineLimit(1)
-                            Text(t.artist).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                            Text(t.album).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2 * s) {
+                            Text(t.title).font(.w(.headline, s)).lineLimit(1)
+                            Text(t.artist).font(.w(.callout, s)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(t.album).font(.w(.caption, s)).foregroundStyle(.tertiary).lineLimit(1)
                         }
                     }
                     if t.duration > 0 {
-                        VStack(spacing: 2) {
-                            ProgressView(value: min(t.position / t.duration, 1))
+                        VStack(spacing: 2 * s) {
+                            WidgetBar(value: min(t.position / t.duration, 1), tint: .white.opacity(0.75))
                             HStack {
                                 Text(FocusWidget.format(t.position))
                                 Spacer()
                                 Text(FocusWidget.format(t.duration))
                             }
-                            .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                            .font(.w(.caption2, s)).foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
-                    HStack(spacing: 28) {
+                    HStack(spacing: 28 * s) {
                         Spacer()
                         Button { player.previousTrack() } label: { Image(systemName: "backward.fill") }
                         Button { player.playPause() } label: {
-                            Image(systemName: t.playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 34))
+                            Image(systemName: t.playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 34 * s))
                         }
                         Button { player.nextTrack() } label: { Image(systemName: "forward.fill") }
                         Spacer()
                     }
                     .buttonStyle(.plain)
-                    .font(.title3)
+                    .font(.w(.title3, s))
                 } else if let blocked = player.blockedApp {
                     Text("Allow Live Wallpaper to control \(blocked) in System Settings › Privacy & Security › Automation.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.w(.callout, s)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     HStack {
                         Text(player.runningPlayer == nil ? "Open Spotify or Music to see what’s playing."
                                                          : "Nothing playing in \(player.runningPlayer!).")
-                            .font(.callout).foregroundStyle(.secondary)
+                            .font(.w(.callout, s)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         Button("Open") { player.openPlayer() }
@@ -439,29 +451,30 @@ struct NowPlayingWidget: View {
 // MARK: - App launcher
 
 struct LauncherWidget: View {
+    @Environment(\.widgetScale) private var s
     @ObservedObject var store: WidgetStore
-    private let columns = Array(repeating: GridItem(.fixed(56), spacing: 12), count: 4)
+    private var columns: [GridItem] { Array(repeating: GridItem(.fixed(56 * s), spacing: 12 * s), count: 4) }
 
     var body: some View {
         WidgetCard(width: 300) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10 * s) {
                 WidgetHeader(symbol: "square.grid.2x2", title: "Apps") { EmptyView() }
                 if store.launcherApps.isEmpty {
                     Text("Add apps in Library › Widgets › App Launcher.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.w(.callout, s)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 12) {
+                    LazyVGrid(columns: columns, spacing: 12 * s) {
                         ForEach(store.launcherApps, id: \.self) { path in
                             Button {
                                 NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init())
                             } label: {
-                                VStack(spacing: 4) {
+                                VStack(spacing: 4 * s) {
                                     Image(nsImage: NSWorkspace.shared.icon(forFile: path))
-                                        .resizable().frame(width: 44, height: 44)
-                                    Text(Self.name(path)).font(.caption2).lineLimit(1)
+                                        .resizable().frame(width: 44 * s, height: 44 * s)
+                                    Text(Self.name(path)).font(.w(.caption2, s)).lineLimit(1)
                                 }
-                                .frame(width: 56)
+                                .frame(width: 56 * s)
                             }
                             .buttonStyle(.plain)
                             .help("Open \(Self.name(path))")
@@ -480,24 +493,25 @@ struct LauncherWidget: View {
 // MARK: - Countdown
 
 struct CountdownWidget: View {
+    @Environment(\.widgetScale) private var s
     @ObservedObject var store: WidgetStore
 
     var body: some View {
         WidgetCard(width: 240) {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let (value, unit) = Self.remaining(to: store.countdownDate, from: context.date)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 4 * s) {
+                    HStack(spacing: 6 * s) {
                         Image(systemName: "calendar.badge.clock").foregroundStyle(.secondary)
                         Text(store.countdownTitle.isEmpty ? "Countdown" : store.countdownTitle)
-                            .font(.headline).lineLimit(1)
+                            .font(.w(.headline, s)).lineLimit(1)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(value).font(.system(size: 52, weight: .thin, design: .rounded)).monospacedDigit()
-                        Text(unit).font(.title3).foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
+                        Text(value).font(.system(size: 52 * s, weight: .thin, design: .rounded)).monospacedDigit()
+                        Text(unit).font(.w(.title3, s)).foregroundStyle(.secondary)
                     }
                     Text(store.countdownDate, format: .dateTime.weekday(.abbreviated).day().month(.wide).year())
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.w(.callout, s)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -514,5 +528,55 @@ struct CountdownWidget: View {
         if hours >= 1 { return ("\(hours)", hours == 1 ? "hour" : "hours") }
         let minutes = max(1, Int(seconds / 60))
         return ("\(minutes)", minutes == 1 ? "minute" : "minutes")
+    }
+}
+
+// MARK: - Scaling
+
+private struct WidgetScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1
+}
+
+extension EnvironmentValues {
+    /// How big the widget is drawn (1 = normal). Widgets lay themselves out at that size,
+    /// so text is drawn sharp at the size it appears rather than magnified.
+    var widgetScale: CGFloat {
+        get { self[WidgetScaleKey.self] }
+        set { self[WidgetScaleKey.self] = newValue }
+    }
+}
+
+extension Font {
+    /// A macOS text style at a scale (the sizes macOS uses for those styles).
+    static func w(_ style: Font.TextStyle, _ scale: CGFloat, design: Font.Design = .default) -> Font {
+        let (size, weight): (CGFloat, Font.Weight) = switch style {
+            case .largeTitle: (26, .regular)
+            case .title: (22, .regular)
+            case .title2: (17, .regular)
+            case .title3: (15, .regular)
+            case .headline: (13, .bold)
+            case .subheadline: (11, .regular)
+            case .callout: (12, .regular)
+            case .footnote, .caption, .caption2: (10, .regular)
+            default: (13, .regular)
+        }
+        return .system(size: size * scale, weight: weight, design: design)
+    }
+}
+
+/// A progress bar that grows with the widget (the system one keeps a fixed height).
+struct WidgetBar: View {
+    let value: Double
+    var tint: Color = .accentColor
+    @Environment(\.widgetScale) private var s
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.15))
+                Capsule().fill(tint).frame(width: g.size.width * min(max(value, 0), 1))
+            }
+        }
+        .frame(height: 5 * s)
     }
 }
