@@ -5,6 +5,7 @@ import AppKit
 @Suite("Widget resize, ids and actions")
 @MainActor
 struct WidgetBehaviourTests {
+    init() { TestEnv.isolate() } // some checks below create the app's stores
     let natural = CGSize(width: 300, height: 120)
     let anchor = NSPoint(x: 1000, y: 500)
 
