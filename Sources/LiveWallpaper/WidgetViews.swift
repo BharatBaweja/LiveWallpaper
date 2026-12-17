@@ -119,6 +119,8 @@ struct WidgetRoot: View {
             Button("Resize") { WidgetSelection.shared.select(id) }
             Button("Actual Size") { store.setScale(1, for: id) }
                 .disabled(store.scale(for: id) == 1)
+            Divider()
+            Button("Remove Widget") { WidgetAction.remove(id) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -183,6 +185,21 @@ enum WidgetAction {
             guard let out = CustomWidgetRunner.shared.results[u]?.output else { return }
             if let app = out.app { ws.openApplication(at: app, configuration: .init()) }
             else if let link = out.link { ws.open(link) }
+        }
+    }
+
+    /// Takes the widget off the desktop. It stays in the Widgets window (a custom widget
+    /// keeps its command), so it can be turned back on there.
+    static func remove(_ id: WidgetID) {
+        if WidgetSelection.shared.selected == id { WidgetSelection.shared.select(nil) }
+        // After the menu closes: its window is about to go away.
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                switch id {
+                case .builtIn(let kind): WidgetStore.shared.set(kind, on: false)
+                case .custom(let u): WidgetStore.shared.setCustom(u, on: false)
+                }
+            }
         }
     }
 

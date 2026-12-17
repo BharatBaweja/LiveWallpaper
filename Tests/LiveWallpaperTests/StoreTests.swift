@@ -131,6 +131,20 @@ struct StoreTests {
         #expect(w.scales[id.key] == nil)
     }
 
+    @Test func removeWidgetTurnsItOffButKeepsIt() async {
+        let w = WidgetStore.shared
+        w.set(.clock, on: true)
+        var custom = CustomWidget(); custom.on = true; custom.command = "date"
+        w.saveCustom(custom)
+        WidgetAction.remove(.builtIn(.clock))
+        WidgetAction.remove(.custom(custom.id))
+        await Task.yield(); try? await Task.sleep(for: .milliseconds(50))
+        #expect(!w.isOn(.clock))
+        #expect(w.custom(custom.id)?.on == false)
+        #expect(w.custom(custom.id)?.command == "date") // still there to turn back on
+        w.deleteCustom(custom.id)
+    }
+
     @Test func widgetScalesAreSavedAsNumbers() {
         // Strings here once made every saved size get ignored.
         let w = WidgetStore.shared
