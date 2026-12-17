@@ -139,7 +139,9 @@ final class WidgetManager {
               let n = naturalSizes[panel.id], n.width > 0, n.height > 0 else { return }
         let size = WidgetContainerView.windowSize(for: n)
         let topLeft = store.position(for: panel.id) ?? NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
-        let frame = NSRect(x: topLeft.x, y: topLeft.y - size.height, width: size.width, height: size.height)
+        let wanted = NSRect(x: topLeft.x, y: topLeft.y - size.height, width: size.width, height: size.height)
+        let frame = Self.keepOnScreen(wanted, screens: NSScreen.screens.map(\.frame))
+        if frame != wanted { store.setPosition(NSPoint(x: frame.minX, y: frame.maxY), for: panel.id) }
         if panel.frame != frame {
             placing = true
             panel.setFrame(frame, display: false)
@@ -177,7 +179,8 @@ final class WidgetManager {
                 cursorY = area.maxY - margin
                 columnWidth = 0
             }
-            let x = columnRight - panel.frame.width
+            let width = panelWidth(kind, panel)
+            let x = columnRight - width
             // Go below any widget already sitting in that top-right column.
             for (other, p) in panels where other != kind && p.frame.maxX > x && p.frame.minX < columnRight && area.intersects(p.frame) {
                 if let saved = store.position(for: other), Self.isOnScreen(saved) {
@@ -188,8 +191,34 @@ final class WidgetManager {
             place(panel, topLeft: topLeft)
             store.setPosition(topLeft, for: kind)
             cursorY -= panel.frame.height + gap
-            columnWidth = max(columnWidth, panel.frame.width)
+            columnWidth = max(columnWidth, width)
         }
+    }
+
+    /// The window's width, or a good guess while its widget hasn't been measured yet
+    /// (a width of 0 here once put new widgets just past the right edge of the screen).
+    private func panelWidth(_ id: WidgetID, _ panel: NSWindow) -> CGFloat {
+        if panel.frame.width > 1 { return panel.frame.width }
+        if let n = naturalSizes[id], n.width > 0 { return WidgetContainerView.windowSize(for: n).width }
+        var base: CGFloat = 300
+        if case .custom(let u) = id, let w = store.custom(u) { base = w.size.width }
+        return (base * CGFloat(store.scale(for: id))).rounded() + 2 * WidgetContainerView.margin
+    }
+
+    /// Moves `frame` the least needed to sit wholly on the screen it overlaps most (or the
+    /// first screen if it's on none). Frames bigger than the screen keep their top-left inside.
+    nonisolated static func keepOnScreen(_ frame: NSRect, screens: [NSRect]) -> NSRect {
+        guard !screens.isEmpty else { return frame }
+        let screen = screens.max { a, b in
+            let ia = a.intersection(frame), ib = b.intersection(frame)
+            return ia.width * ia.height < ib.width * ib.height
+        }!
+        let target = screen.intersects(frame) ? screen : screens[0]
+        var f = frame
+        f.origin.x = max(target.minX, min(f.minX, target.maxX - f.width))
+        f.origin.y = min(target.maxY - f.height, max(f.minY, target.minY))
+        if f.maxY > target.maxY { f.origin.y = target.maxY - f.height }
+        return f
     }
 
     private static func isOnScreen(_ topLeft: NSPoint) -> Bool {

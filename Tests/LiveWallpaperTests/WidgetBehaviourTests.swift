@@ -42,6 +42,24 @@ struct WidgetBehaviourTests {
         #expect(s == CGSize(width: 100 + 2 * WidgetContainerView.margin, height: 50 + 2 * WidgetContainerView.margin))
     }
 
+    @Test func widgetsAreKeptOnScreen() {
+        let main = NSRect(x: 0, y: 0, width: 2560, height: 1440)
+        let left = NSRect(x: -1512, y: 200, width: 1512, height: 982)
+        // The reported bug: placed with its left edge 24 pt from the right of the screen.
+        let stuck = NSRect(x: 2536, y: 1214, width: 272, height: 188)
+        #expect(WidgetManager.keepOnScreen(stuck, screens: [main]) == NSRect(x: 2288, y: 1214, width: 272, height: 188))
+        // Already on screen: untouched.
+        let fine = NSRect(x: 100, y: 100, width: 300, height: 200)
+        #expect(WidgetManager.keepOnScreen(fine, screens: [main, left]) == fine)
+        // Above the top and past the left edge of the other display.
+        let off = NSRect(x: -1600, y: 1100, width: 300, height: 200)
+        #expect(WidgetManager.keepOnScreen(off, screens: [main, left]) == NSRect(x: -1512, y: 982, width: 300, height: 200))
+        // On no screen at all (a display was unplugged): brought to the first one.
+        let gone = NSRect(x: 5000, y: 5000, width: 300, height: 200)
+        let back = WidgetManager.keepOnScreen(gone, screens: [main, left])
+        #expect(main.contains(back))
+    }
+
     @Test func widgetKeysRoundTrip() {
         for kind in WidgetKind.allCases {
             #expect(WidgetID(key: WidgetID.builtIn(kind).key) == .builtIn(kind))
