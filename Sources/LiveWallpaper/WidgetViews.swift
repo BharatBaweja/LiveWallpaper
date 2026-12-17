@@ -24,9 +24,23 @@ struct GlassBackground: NSViewRepresentable {
 /// Dragging this area moves the widget's window.
 struct WindowDragArea: NSViewRepresentable {
     final class DragView: NSView {
+        /// Drag moves the widget; a click opens it; a double-click shows the resize box.
         override func mouseDown(with event: NSEvent) {
-            if let panel = window as? WidgetPanel { WidgetSelection.shared.select(panel.id) }
-            window?.performDrag(with: event)
+            guard let panel = window as? WidgetPanel else { return }
+            if event.clickCount >= 2 {
+                WidgetClick.clicked(panel.id, count: 2)
+                return
+            }
+            let start = NSEvent.mouseLocation
+            let origin = panel.frame.origin
+            var dragging = false
+            while let e = panel.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), e.type != .leftMouseUp {
+                let p = NSEvent.mouseLocation
+                if !dragging, hypot(p.x - start.x, p.y - start.y) > 3 { dragging = true }
+                if dragging { panel.setFrameOrigin(NSPoint(x: origin.x + p.x - start.x, y: origin.y + p.y - start.y)) }
+            }
+            // Wait out a possible second click before opening.
+            if !dragging { WidgetClick.clicked(panel.id, count: 1, delayed: true) }
         }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
@@ -91,21 +105,88 @@ struct WidgetRoot: View {
                 .onAppear { onNaturalSize(g.size) }
                 .onChange(of: g.size) { size in onNaturalSize(size) }
         })
-        .simultaneousGesture(TapGesture().onEnded { WidgetSelection.shared.select(id) })
+        // Controls inside the widget take their own clicks first.
+        .gesture(TapGesture(count: 2).onEnded { WidgetClick.clicked(id, count: 2) }
+            .exclusively(before: TapGesture().onEnded { WidgetClick.clicked(id, count: 1) }))
         .contextMenu {
+            if let title = WidgetAction.title(for: id) {
+                Button(title) { WidgetAction.open(id) }
+            }
             if case .custom(let u) = id {
                 Button("Refresh Now") { CustomWidgetRunner.shared.run(u) }
-                if let link = CustomWidgetRunner.shared.results[u]?.output.link {
-                    Button("Open Link") { NSWorkspace.shared.open(link) }
-                }
-                Divider()
             }
+            Divider()
             Button("Resize") { WidgetSelection.shared.select(id) }
             Button("Actual Size") { store.setScale(1, for: id) }
                 .disabled(store.scale(for: id) == 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+}
+
+/// A click on a widget opens what it shows; a double-click shows its resize box.
+@MainActor
+enum WidgetClick {
+    private static var pending: DispatchWorkItem?
+
+    /// `delayed`: the caller can't tell a single click from the start of a double-click,
+    /// so wait for the double-click interval before opening.
+    static func clicked(_ id: WidgetID, count: Int, delayed: Bool = false) {
+        pending?.cancel()
+        pending = nil
+        if count >= 2 {
+            WidgetSelection.shared.select(id)
+            return
+        }
+        // While its resize box is showing, a click doesn't open the widget.
+        guard WidgetSelection.shared.selected != id, WidgetAction.title(for: id) != nil else { return }
+        guard delayed else { WidgetAction.open(id); return }
+        let work = DispatchWorkItem { MainActor.assumeIsolated { WidgetAction.open(id) } }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+    }
+}
+
+/// What clicking a widget opens.
+@MainActor
+enum WidgetAction {
+    /// The menu title for the widget's action, or nil if clicking it opens nothing.
+    static func title(for id: WidgetID) -> String? {
+        switch id {
+        case .builtIn(.clock): return clockApp == nil ? "Open Date & Time Settings" : "Open Clock"
+        case .builtIn(.stats): return "Open Activity Monitor"
+        case .builtIn(.nowPlaying): return "Open \(NowPlaying.shared.track?.app ?? "Player")"
+        case .builtIn(.countdown): return "Edit Countdown…"
+        case .builtIn: return nil
+        case .custom(let u):
+            guard let out = CustomWidgetRunner.shared.results[u]?.output else { return nil }
+            if let app = out.app { return "Open \(FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: ""))" }
+            if let link = out.link { return "Open \(link.host ?? "Link")" }
+            return nil
+        }
+    }
+
+    static func open(_ id: WidgetID) {
+        let ws = NSWorkspace.shared
+        switch id {
+        case .builtIn(.clock):
+            if let url = clockApp { ws.openApplication(at: url, configuration: .init()) }
+            else if let url = URL(string: "x-apple.systempreferences:com.apple.Date-Time-Settings.extension") { ws.open(url) }
+        case .builtIn(.stats):
+            if let url = ws.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") {
+                ws.openApplication(at: url, configuration: .init())
+            }
+        case .builtIn(.nowPlaying): NowPlaying.shared.openPlayer()
+        case .builtIn(.countdown): (NSApp.delegate as? AppDelegate)?.showWidgets()
+        case .builtIn: break
+        case .custom(let u):
+            guard let out = CustomWidgetRunner.shared.results[u]?.output else { return }
+            if let app = out.app { ws.openApplication(at: app, configuration: .init()) }
+            else if let link = out.link { ws.open(link) }
+        }
+    }
+
+    private static var clockApp: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.clock") }
 }
 
 /// Which widget on the desktop shows its resize box. Clicking anywhere else, or Esc, clears it.

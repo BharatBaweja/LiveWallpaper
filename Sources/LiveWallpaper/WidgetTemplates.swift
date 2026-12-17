@@ -96,7 +96,8 @@ enum WidgetTemplates {
           "progress": "number from 0 to 1, shown as a bar",
           "items": [{"label": "string", "value": "string or number", "status": "ok | warn | error"}],
           "text": "extra lines, shown in a monospaced font",
-          "link": "https://... opened by a button on the widget"
+          "link": "https://... opened when I click the widget",
+          "app": "an app to open on click instead of a link, by name (Activity Monitor) or bundle id"
         }
         Up to 20 items are shown. Keep it glanceable.
 
@@ -114,7 +115,7 @@ enum WidgetTemplates {
         3. How does it authenticate? (none, bearer token, API key header, VPN only, other)
         4. Which numbers or fields matter, and when is it good, a warning, or bad?
         5. How often should it refresh?
-        6. Anything else: name, size, a link to open?
+        6. Anything else: name, size, a link or app to open when I click it?
         """
     }
 

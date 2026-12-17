@@ -56,6 +56,25 @@ struct WidgetOutput: Equatable {
     var items: [Item] = []
     var text: String?
     var link: URL?
+    var app: URL?
+
+    /// An app by name ("Activity Monitor"), bundle id ("com.apple.ActivityMonitor") or path.
+    static func appURL(_ name: String) -> URL? {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        let fm = FileManager.default
+        if name.hasPrefix("/") || name.hasPrefix("~") {
+            let path = (name as NSString).expandingTildeInPath
+            return path.hasSuffix(".app") && fm.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
+        }
+        if name.contains("."), !name.contains(" "), !name.hasSuffix(".app"),
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: name) { return url }
+        let file = name.hasSuffix(".app") ? name : name + ".app"
+        let dirs = ["/Applications", "/Applications/Utilities", "/System/Applications",
+                    "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+        return dirs.lazy.map { URL(fileURLWithPath: $0).appendingPathComponent(file) }
+            .first { fm.fileExists(atPath: $0.path) }
+    }
 
     static func parse(_ raw: String) -> WidgetOutput {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -71,6 +90,7 @@ struct WidgetOutput: Equatable {
             o.text = string(obj["text"])
             if let link = string(obj["link"]), let url = URL(string: link),
                ["http", "https"].contains(url.scheme?.lowercased() ?? "") { o.link = url }
+            o.app = string(obj["app"]).flatMap(appURL)
             if let items = obj["items"] as? [[String: Any]] {
                 o.items = items.prefix(20).enumerated().compactMap { i, d in
                     guard let label = string(d["label"]) else { return nil }
@@ -283,9 +303,9 @@ struct CustomWidgetView: View {
                     .font(.w(.caption2, s)).foregroundStyle(.tertiary)
             }
             Spacer()
-            if let link = result?.output.link {
-                Button { NSWorkspace.shared.open(link) } label: { Image(systemName: "arrow.up.right.square") }
-                    .help(link.absoluteString)
+            if let out = result?.output, out.app != nil || out.link != nil {
+                Button { WidgetAction.open(.custom(id)) } label: { Image(systemName: "arrow.up.right.square") }
+                    .help(out.app.map { FileManager.default.displayName(atPath: $0.path) } ?? out.link?.absoluteString ?? "")
             }
             if runner.running.contains(id) {
                 ProgressView().controlSize(.mini)
@@ -609,7 +629,8 @@ struct CustomWidgetEditor: View {
       "progress": 0.4,                // 0 to 1
       "items": [ {"label": "P1", "value": 2, "status": "error"} ],
       "text": "any extra lines",
-      "link": "https://…"             // opened by the ↗ button
+      "link": "https://…",            // opened when you click the widget
+      "app": "Activity Monitor"       // or open an app (name or bundle id)
     }
     """
 }

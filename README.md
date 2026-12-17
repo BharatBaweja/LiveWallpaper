@@ -45,7 +45,7 @@ Playback pauses on its own:
 - while the screen is asleep or locked
 
 ### Desktop widgets
-Frosted-glass widgets that float above the wallpaper and below your windows. Drag them anywhere. To resize one (60–200%), click it: a box with a handle on each corner appears. Drag any handle and the widget grows or shrinks while the opposite corner stays put. Click ↺ next to the size to go back to 100%, and click anywhere else (or press Esc) when you're done. Right-click a widget for **Resize** and **Actual Size**.
+Frosted-glass widgets that float above the wallpaper and below your windows. Drag them anywhere. Click a widget to open what it shows: System opens Activity Monitor, Now Playing opens Spotify or Music, Clock opens the Clock app, Countdown opens its settings, and a custom widget opens its link or app. To resize one (60–200%), double-click it (or right-click → **Resize**): a box with a handle on each corner appears. Drag any handle and the widget grows or shrinks while the opposite corner stays put. Click ↺ next to the size to go back to 100%, and click anywhere else (or press Esc) when you're done. Right-click a widget for **Resize** and **Actual Size**.
 
 | Widget | What it shows |
 |---|---|
@@ -77,10 +77,11 @@ Make your own widgets from any command or script, for data only you have: an int
     "progress": 0.4,
     "items": [{"label": "P1", "value": 2, "status": "error"}],
     "text": "any extra lines",
-    "link": "https://…"
+    "link": "https://…",
+    "app": "Activity Monitor"
   }
   ```
-  `status` is `ok`, `warn` or `error` (green, orange, red). `link` is opened by the ↗ button.
+  `status` is `ok`, `warn` or `error` (green, orange, red). Clicking the widget (or its ↗ button) opens `link`, or `app` instead: an app's name, bundle id or path.
 - **Hide from screen sharing, recordings and screenshots** is on by default, so internal data stays off shared screens.
 - Custom widgets can be part of profiles and are listed in the menu bar's **Widgets** menu. They only run while they're on the desktop.
 - Keep passwords and tokens out of commands: read them from the Keychain, for example `security find-generic-password -s my-service -w`.

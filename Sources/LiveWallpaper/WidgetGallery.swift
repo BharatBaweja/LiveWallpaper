@@ -58,7 +58,7 @@ struct WidgetSizeRow: View {
         let scale = widgets.scale(for: id)
         HStack(spacing: 6) {
             Image(systemName: "arrow.up.left.and.arrow.down.right").foregroundStyle(.secondary)
-            Text("Size \(Int((scale * 100).rounded()))% · click the widget on the desktop and drag a corner")
+            Text("Size \(Int((scale * 100).rounded()))% · double-click the widget on the desktop and drag a corner")
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
             if scale != 1 {
