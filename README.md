@@ -168,6 +168,7 @@ Sources/LiveWallpaper/
 ├── WidgetStore.swift      Widget data: to-dos, focus timer, system stats, Now Playing
 ├── WidgetViews.swift      The widgets themselves
 ├── WidgetManager.swift    Widget windows: placement, dragging, layering
+├── WidgetScaling.swift    Sharp widget resizing and the resize box
 ├── WidgetGallery.swift    Library › Widgets page
 ├── CustomWidgets.swift    Custom widgets: model, command runner, view and editor
 ├── Updater.swift          Checks GitHub releases and installs updates

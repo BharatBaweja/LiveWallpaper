@@ -63,19 +63,27 @@ struct WidgetHeader<Trailing: View>: View {
     }
 }
 
+/// A widget at its natural size. The window scales it (see WidgetContainerView) and is
+/// told the natural size whenever it changes.
 struct WidgetRoot: View {
     let id: WidgetID
-    /// Told the window size the widget needs (the window doesn't size itself to the content).
-    var onSize: (CGSize) -> Void = { _ in }
+    var onNaturalSize: (CGSize) -> Void = { _ in }
     @ObservedObject var store: WidgetStore = .shared
 
     var body: some View {
-        ScaledWidget(id: id, store: store, selection: .shared, onSize: onSize) {
+        Group {
             switch id {
             case .builtIn(let kind): BuiltInWidget(kind: kind)
             case .custom(let u): CustomWidgetView(id: u, store: .shared, runner: .shared)
             }
         }
+        .fixedSize()
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { onNaturalSize(g.size) }
+                .onChange(of: g.size) { size in onNaturalSize(size) }
+        })
+        .simultaneousGesture(TapGesture().onEnded { WidgetSelection.shared.select(id) })
         .contextMenu {
             if case .custom(let u) = id {
                 Button("Refresh Now") { CustomWidgetRunner.shared.run(u) }
@@ -88,6 +96,7 @@ struct WidgetRoot: View {
             Button("Actual Size") { store.setScale(1, for: id) }
                 .disabled(store.scale(for: id) == 1)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -124,171 +133,6 @@ final class WidgetSelection: ObservableObject {
             }) { monitors.append(m) }
         }
     }
-}
-
-/// Draws a widget at any size: lays it out at its normal size, then scales the drawing,
-/// and gives the window the scaled size. When the widget is selected it shows a box with
-/// corner handles; dragging one resizes the widget while the opposite corner stays put.
-struct ScaledWidget<Content: View>: View {
-    let id: WidgetID
-    @ObservedObject var store: WidgetStore
-    @ObservedObject var selection: WidgetSelection
-    let onSize: (CGSize) -> Void
-    @ViewBuilder var content: Content
-    @StateObject private var model = ScaleModel()
-
-    /// Clear space around the widget, so the handles fit inside the window.
-    static var margin: CGFloat { 8 }
-
-    private var scale: Double { store.scale(for: id) }
-    private var selected: Bool { selection.selected == id }
-
-    /// The scaled size in whole points (zero until the widget has been measured).
-    private var scaledSize: CGSize {
-        model.natural == .zero ? .zero
-            : CGSize(width: (model.natural.width * scale).rounded(), height: (model.natural.height * scale).rounded())
-    }
-
-    var body: some View {
-        content
-            .fixedSize()
-            .background(GeometryReader { g in
-                Color.clear
-                    .onAppear { model.measured(g.size) }
-                    .onChange(of: g.size) { size in model.measured(size) }
-            })
-            .scaleEffect(scale, anchor: .topLeading)
-            .frame(width: scaledSize == .zero ? nil : scaledSize.width,
-                   height: scaledSize == .zero ? nil : scaledSize.height,
-                   alignment: .topLeading)
-            .simultaneousGesture(TapGesture().onEnded { selection.select(id) })
-            .overlay { if selected { box } }
-            .padding(Self.margin)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .onAppear { report() }
-            .onChange(of: scaledSize) { _ in report() }
-    }
-
-    private func report() {
-        guard scaledSize != .zero else { return }
-        onSize(CGSize(width: scaledSize.width + 2 * Self.margin, height: scaledSize.height + 2 * Self.margin))
-    }
-
-    private var box: some View {
-        let radius = 20 * scale
-        return ZStack {
-            RoundedRectangle(cornerRadius: radius)
-                .stroke(Color.white.opacity(0.95), lineWidth: 1.5)
-                .shadow(color: .black.opacity(0.5), radius: 2)
-                .allowsHitTesting(false)
-            ForEach(Corner.allCases, id: \.self) { corner in
-                handle(corner)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
-                    .offset(x: corner.leading ? -5 : 5, y: corner.top ? -5 : 5)
-            }
-            sizeLabel
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 8)
-        }
-    }
-
-    private var sizeLabel: some View {
-        HStack(spacing: 6) {
-            Text("\(Int((scale * 100).rounded()))%").monospacedDigit()
-            if scale != 1 && model.drag == nil {
-                Button { store.setScale(1, for: id) } label: { Image(systemName: "arrow.counterclockwise") }
-                    .buttonStyle(.plain)
-                    .help("Actual size")
-            }
-        }
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(Capsule().fill(Color.black.opacity(0.7)))
-        .environment(\.colorScheme, .dark)
-    }
-
-    private func handle(_ corner: Corner) -> some View {
-        Circle()
-            .fill(Color.white)
-            .overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
-            .shadow(color: .black.opacity(0.4), radius: 1.5)
-            .frame(width: 11, height: 11)
-            .frame(width: 18, height: 18) // a bigger target than it looks
-            .contentShape(Rectangle())
-            .onHover { inside in
-                if inside { corner.cursor.push() } else { NSCursor.pop() }
-            }
-            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                .onChanged { _ in drag(corner) }
-                .onEnded { _ in model.drag = nil })
-    }
-
-    /// Works in screen coordinates (the window moves under the pointer while resizing).
-    private func drag(_ corner: Corner) {
-        let m = Self.margin
-        let natural = model.natural
-        guard natural.width > 0, natural.height > 0 else { return }
-        let mouse = NSEvent.mouseLocation
-        if model.drag == nil {
-            guard let panel = NSApp.windows.lazy.compactMap({ $0 as? WidgetPanel }).first(where: { $0.id == id }) else { return }
-            let r = panel.frame.insetBy(dx: m, dy: m) // the widget itself, y up
-            model.drag = CGPoint(x: corner.leading ? r.maxX : r.minX, y: corner.top ? r.minY : r.maxY)
-        }
-        guard let anchor = model.drag else { return }
-        // How far the pointer is from the fixed corner, measured toward the dragged one.
-        let dx = corner.leading ? anchor.x - mouse.x : mouse.x - anchor.x
-        let dy = corner.top ? mouse.y - anchor.y : anchor.y - mouse.y
-        let range = WidgetStore.scaleRange
-        let wanted = max(dx / natural.width, dy / natural.height)
-        let newScale = (min(max(wanted, range.lowerBound), range.upperBound) * 100).rounded() / 100
-        guard newScale != scale else { return }
-        let w = natural.width * newScale, h = natural.height * newScale
-        let minX = corner.leading ? anchor.x - w : anchor.x
-        let maxY = corner.top ? anchor.y + h : anchor.y
-        store.setPosition(NSPoint(x: minX - m, y: maxY + m), for: id) // the window's new top-left
-        store.setScale(newScale, for: id)
-    }
-}
-
-private enum Corner: CaseIterable {
-    case topLeading, topTrailing, bottomLeading, bottomTrailing
-
-    var leading: Bool { self == .topLeading || self == .bottomLeading }
-    var top: Bool { self == .topLeading || self == .topTrailing }
-    var alignment: Alignment {
-        switch self {
-        case .topLeading: .topLeading
-        case .topTrailing: .topTrailing
-        case .bottomLeading: .bottomLeading
-        case .bottomTrailing: .bottomTrailing
-        }
-    }
-    var cursor: NSCursor {
-        if #available(macOS 15, *) {
-            let p: NSCursor.FrameResizePosition = switch self {
-                case .topLeading: .topLeft
-                case .topTrailing: .topRight
-                case .bottomLeading: .bottomLeft
-                case .bottomTrailing: .bottomRight
-            }
-            return .frameResize(position: p, directions: .all)
-        }
-        return .crosshair
-    }
-}
-
-@MainActor
-private final class ScaleModel: ObservableObject {
-    @Published private(set) var natural: CGSize = .zero
-
-    /// Ignores sub-point wobble, which would otherwise resize the window again and again.
-    func measured(_ size: CGSize) {
-        let s = CGSize(width: size.width.rounded(), height: size.height.rounded())
-        if s != natural { natural = s }
-    }
-    /// The corner that stays put while a handle is dragged, in screen coordinates.
-    @Published var drag: CGPoint?
 }
 
 private struct BuiltInWidget: View {

@@ -74,6 +74,8 @@ final class WidgetManager {
         NowPlaying.shared.setActive(panels[.builtIn(.nowPlaying)] != nil)
         CustomWidgetRunner.shared.setActive(Set(panels.keys.compactMap { if case .custom(let u) = $0 { return u } else { return nil } }))
 
+        for panel in panels.values { scheduleLayout(panel) }
+
         if store.layoutGeneration != layoutGeneration {
             layoutGeneration = store.layoutGeneration
             layOut(onlyOffscreen: false)
@@ -84,18 +86,19 @@ final class WidgetManager {
 
     private func makePanel(_ kind: WidgetID) -> WidgetPanel {
         let panel = WidgetPanel(id: kind)
-        // The window doesn't size itself to the SwiftUI content: with a scaled widget the two
-        // could keep re-measuring each other until AppKit gave up and crashed. The widget
-        // reports the size it needs, and the window is set to it once, top-left pinned.
-        let host = NSHostingController(rootView: WidgetRoot(id: kind, onSize: { [weak self, weak panel] size in
+        // The window doesn't size itself to the SwiftUI content (at some scales the two kept
+        // re-measuring each other and crashed). The widget reports its natural size, and the
+        // window is laid out from that and the scale, after SwiftUI has finished updating.
+        let container = WidgetContainerView(id: kind) { [weak self, weak panel] size in
             guard let self, let panel else { return }
-            self.resize(panel, to: size)
-        }))
-        host.sizingOptions = []
-        host.view.wantsLayer = true
-        host.view.layer?.backgroundColor = .clear
-        panel.contentViewController = host
-        panel.setContentSize(host.view.fittingSize)
+            let n = CGSize(width: size.width.rounded(), height: size.height.rounded())
+            guard n.width > 0, n.height > 0, self.naturalSizes[kind] != n else { return }
+            self.naturalSizes[kind] = n
+            self.scheduleLayout(panel)
+        }
+        panel.contentView = container
+        naturalSizes[kind] = container.host.fittingSize
+        applyLayout(panel)
 
         let nc = NotificationCenter.default
         // Remember where the user drags it (top-left corner, so a growing to-do list keeps its header in place).
@@ -113,13 +116,37 @@ final class WidgetManager {
 
     private var placing = false
 
-    /// Gives the panel a new size, keeping its saved top-left corner (or its current one).
-    private func resize(_ panel: WidgetPanel, to size: CGSize) {
-        guard panel.frame.size != size else { return }
+    private var naturalSizes: [WidgetID: CGSize] = [:]
+    private var pendingLayout = Set<WidgetID>()
+
+    /// Lays the panel out on the next turn of the run loop. Resizing a window from inside a
+    /// SwiftUI update makes SwiftUI lay out again inside that update, which never finishes.
+    private func scheduleLayout(_ panel: WidgetPanel) {
+        guard pendingLayout.insert(panel.id).inserted else { return }
+        DispatchQueue.main.async { [weak self, weak panel] in
+            MainActor.assumeIsolated {
+                guard let self, let panel else { return }
+                self.pendingLayout.remove(panel.id)
+                self.applyLayout(panel)
+            }
+        }
+    }
+
+    /// Sizes the panel for its widget's natural size and scale, keeping its saved top-left
+    /// corner (or its current one).
+    private func applyLayout(_ panel: WidgetPanel) {
+        guard let container = panel.contentView as? WidgetContainerView,
+              let n = naturalSizes[panel.id], n.width > 0, n.height > 0 else { return }
+        let scale = store.scale(for: panel.id)
+        let size = WidgetContainerView.windowSize(natural: n, scale: scale)
         let topLeft = store.position(for: panel.id) ?? NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
-        placing = true
-        panel.setFrame(NSRect(x: topLeft.x, y: topLeft.y - size.height, width: size.width, height: size.height), display: true)
-        placing = false
+        let frame = NSRect(x: topLeft.x, y: topLeft.y - size.height, width: size.width, height: size.height)
+        if panel.frame != frame {
+            placing = true
+            panel.setFrame(frame, display: false)
+            placing = false
+        }
+        container.arrange(natural: n, scale: scale)
     }
 
     private func place(_ panel: NSWindow, topLeft: NSPoint) {
